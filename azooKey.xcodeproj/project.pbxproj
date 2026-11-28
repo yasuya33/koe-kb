@@ -1049,12 +1049,12 @@
 		C0E000000000000000000008 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = KoeWidget/KoeWidget.entitlements;
+				CODE_SIGN_ENTITLEMENTS = KoeWidgetSupport/KoeWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = KoeWidget/Info.plist;
+				INFOPLIST_FILE = KoeWidgetSupport/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1073,12 +1073,12 @@
 		C0E000000000000000000009 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = KoeWidget/KoeWidget.entitlements;
+				CODE_SIGN_ENTITLEMENTS = KoeWidgetSupport/KoeWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = KoeWidget/Info.plist;
+				INFOPLIST_FILE = KoeWidgetSupport/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

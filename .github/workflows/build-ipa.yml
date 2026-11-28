@@ -42,6 +42,7 @@ jobs:
           for ex in "$APP"/PlugIns/*.appex; do
             case "$(basename "$ex")" in
               Keyboard.appex) codesign -f -s - --entitlements Keyboard/Keyboard.entitlements "$ex" ;;
+              KoeWidget.appex) codesign -f -s - --entitlements KoeWidgetSupport/KoeWidget.entitlements "$ex" ;;
               *) codesign -f -s - "$ex" ;;
             esac
           done

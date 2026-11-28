@@ -80,9 +80,9 @@ insert_before("/* End PBXNativeTarget section */",
 
 def cfg(cid, name):
     return (f"\t\t{cid} /* {name} */ = {{\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {{\n"
-            f"\t\t\t\tCODE_SIGN_ENTITLEMENTS = KoeWidget/KoeWidget.entitlements;\n\t\t\t\tCODE_SIGN_STYLE = Automatic;\n"
+            f"\t\t\t\tCODE_SIGN_ENTITLEMENTS = KoeWidgetSupport/KoeWidget.entitlements;\n\t\t\t\tCODE_SIGN_STYLE = Automatic;\n"
             f"\t\t\t\tCURRENT_PROJECT_VERSION = 1;\n\t\t\t\tDEVELOPMENT_TEAM = \"\";\n\t\t\t\tGENERATE_INFOPLIST_FILE = NO;\n"
-            f"\t\t\t\tINFOPLIST_FILE = KoeWidget/Info.plist;\n\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 18.0;\n"
+            f"\t\t\t\tINFOPLIST_FILE = KoeWidgetSupport/Info.plist;\n\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 18.0;\n"
             f"\t\t\t\tLD_RUNPATH_SEARCH_PATHS = (\n\t\t\t\t\t\"$(inherited)\",\n\t\t\t\t\t\"@executable_path/Frameworks\",\n"
             f"\t\t\t\t\t\"@executable_path/../../Frameworks\",\n\t\t\t\t);\n\t\t\t\tMARKETING_VERSION = 3.1.2;\n"
             f"\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = com.yasuya.koekb.widget;\n\t\t\t\tPRODUCT_NAME = \"$(TARGET_NAME)\";\n"
