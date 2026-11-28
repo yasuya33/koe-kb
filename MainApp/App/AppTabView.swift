@@ -5,6 +5,11 @@ struct AppTabView: View {
 
     var body: some View {
         TabView(selection: $router.selectedTab) {
+            KoeHomeView()
+                .tabItem {
+                    AppTabItem(title: "声", systemImage: "mic.fill")
+                }
+                .tag(AppRouter.Tab.koe)
             TipsHomeView()
                 .tabItem {
                     AppTabItem(title: "使い方", systemImage: "lightbulb.fill")

@@ -97,6 +97,8 @@ public struct TabBarData: Codable, Sendable {
     public var items: [TabBarItem]
 
     public static let `default` = TabBarData(identifier: 0, items: [
+        // koe: 本体アプリを開いて録音を始める（もう一度で止める）。結果はキーボードが自動で入力欄に入れる
+        TabBarItem(label: .image("mic.fill"), pinned: true, actions: [.launchApplication(.init(scheme: .azooKey, target: "koe/record"))]),
         TabBarItem(label: .image("keyboard.chevron.compact.down"), pinned: true, actions: [.dismissKeyboard]),
         TabBarItem(label: .image("aspectratio"), pinned: true, actions: [.enableResizingMode, .toggleTabBar]),
         TabBarItem(label: .image("face.smiling"), pinned: true, actions: [.moveTab(.system(.emoji_tab))]),

@@ -1,0 +1,84 @@
+//
+//  KoeSettings.swift
+//  koe: 送り先（自宅 PC の koe-desk）の設定。ショートカット用 URL（…/transcribe?k=鍵&mode=…）を貼るだけで埋まる
+//
+
+import AppIntents
+import Foundation
+
+enum KoeSettings {
+    static var server: String? { KoeKeys.defaults.string(forKey: KoeKeys.server) }
+    static var key: String? { KoeKeys.defaults.string(forKey: KoeKeys.key) }
+    static var mode: String { KoeKeys.defaults.string(forKey: KoeKeys.mode) ?? "auto" }
+    static var modeName: String { KoeKeys.defaults.string(forKey: KoeKeys.modeName) ?? "おまかせ" }
+    static var isConfigured: Bool { server != nil && key != nil }
+
+    /// 貼られた URL から送り先と鍵を取り出す。読めなければ false
+    static func save(pasted: String) -> Bool {
+        let s = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let c = URLComponents(string: s), let scheme = c.scheme, let host = c.host,
+              let k = c.queryItems?.first(where: { $0.name == "k" })?.value, !k.isEmpty else { return false }
+        var base = "\(scheme)://\(host)"
+        if let p = c.port { base += ":\(p)" }
+        let d = KoeKeys.defaults
+        d.set(base, forKey: KoeKeys.server)
+        d.set(k, forKey: KoeKeys.key)
+        if let m = c.queryItems?.first(where: { $0.name == "mode" })?.value, !m.isEmpty {
+            d.set(m, forKey: KoeKeys.mode)
+        }
+        return true
+    }
+
+    static func setMode(id: String, name: String) {
+        KoeKeys.defaults.set(id, forKey: KoeKeys.mode)
+        KoeKeys.defaults.set(name, forKey: KoeKeys.modeName)
+    }
+
+    static func transcribeURL() -> URL? {
+        guard let base = server, let k = key else { return nil }
+        var c = URLComponents(string: base + "/transcribe")
+        c?.queryItems = [.init(name: "k", value: k), .init(name: "mode", value: mode), .init(name: "plain", value: "1")]
+        return c?.url
+    }
+
+    struct Mode: Decodable, Hashable, Identifiable, Sendable {
+        let id: String
+        let name: String
+    }
+
+    /// koe-desk のモード一覧（Tailscale 経由のときだけ取れる）
+    static func fetchModes() async -> [Mode] {
+        guard let base = server, let k = key, let url = URL(string: base + "/app/api/state") else { return [] }
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.setValue(k, forHTTPHeaderField: "X-Koe-Key")
+        struct State: Decodable { let modes: [Mode] }
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let st = try? JSONDecoder().decode(State.self, from: data) else { return [] }
+        return st.modes
+    }
+}
+
+/// 背面タップ・アクションボタン・ショートカットから。1 回目で録音開始、2 回目で停止して送信。
+/// AudioRecordingIntent なので、アプリを開かずにバックグラウンドで録音を始められる（ライブアクティビティが必須）
+struct KoeToggleRecordingIntent: AudioRecordingIntent {
+    static let title: LocalizedStringResource = "koe で録音 / 停止"
+    static let description = IntentDescription("1 回目で録音を始め、もう一度で止めて PC で文字起こしし、結果をクリップボードに入れます。")
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await KoeRecorder.shared.toggle()
+        return .result()
+    }
+}
+
+struct KoeShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: KoeToggleRecordingIntent(),
+                    phrases: ["\(.applicationName)で録音"],
+                    shortTitle: "録音 / 停止",
+                    systemImageName: "mic.fill")
+    }
+}

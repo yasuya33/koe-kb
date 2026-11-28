@@ -51,8 +51,8 @@ extension UIKeyboardType: @retroactive CustomDebugStringConvertible {
 final class KeyboardViewController: UIInputViewController {
     private static var keyboardViewHost: KeyboardHostingController<Keyboard>?
     private static var loadedInstanceCount: Int = 0
-    private static let action = KeyboardActionManager()
-    private static let variableStates = VariableStates(
+    static let action = KeyboardActionManager()  // koe: KoeResultWatcher から結果を入力するために private を外した
+    static let variableStates = VariableStates(  // koe: KoeResultWatcher から使うために private を外した
         clipboardHistoryManagerConfig: ClipboardHistoryManagerConfig(),
         tabManagerConfig: TabManagerConfig(),
         userDefaults: UserDefaults.standard,
@@ -292,6 +292,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.updateStates()
+        self.koeStartWatching()
 
         // iOS 26より前は、元のFloating Keyboardの処理を使っています。
         if #available(iOS 26, *) {
@@ -433,6 +434,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         debug("KeyboardViewController.viewWillDisappear: キーボードが閉じられます")
+        self.koeStopWatching()
         KeyboardViewController.action.closeKeyboard()
         KeyboardViewController.variableStates.closeKeyboard()
         KeyboardViewController.loadedInstanceCount -= 1
@@ -568,6 +570,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     func openApp(scheme: String) {
+        self.koeWillOpenApp(scheme: scheme)
         // 日本語のURLは使えないので、パーセントエンコーディングを適用する
         guard let encoded = scheme.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: encoded) else {

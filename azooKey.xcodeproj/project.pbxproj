@@ -41,6 +41,7 @@
 		55EE424B2B8091B400C75B3D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 55EE424A2B8091B400C75B3D /* PrivacyInfo.xcprivacy */; };
 		55FBA8982E68851700DA8EC0 /* zenz-v3.2-xsmall-gguf in Resources */ = {isa = PBXBuildFile; fileRef = 55FBA8962E6884A000DA8EC0 /* zenz-v3.2-xsmall-gguf */; };
 		55FBA8992E68851B00DA8EC0 /* zenz-v3.2-small-gguf in Resources */ = {isa = PBXBuildFile; fileRef = 55FBA8972E6884A300DA8EC0 /* zenz-v3.2-small-gguf */; };
+		C0E000000000000000000001 /* KoeWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C0E000000000000000000000 /* KoeWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -65,6 +66,13 @@
 			remoteGlobalIDString = 1A3DC1F82500D488002CAA93;
 			remoteInfo = Keyboard;
 		};
+		C0E000000000000000000011 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1A3DC1BA2500D44A002CAA93 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C0E000000000000000000004;
+			remoteInfo = KoeWidget;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -74,6 +82,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
+				C0E000000000000000000001 /* KoeWidget.appex in Embed Foundation Extensions */,
 				1A3DC2002500D488002CAA93 /* Keyboard.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
@@ -124,6 +133,7 @@
 		55FA896B2D870FED001BF3B8 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		55FBA8962E6884A000DA8EC0 /* zenz-v3.2-xsmall-gguf */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "zenz-v3.2-xsmall-gguf"; sourceTree = SOURCE_ROOT; };
 		55FBA8972E6884A300DA8EC0 /* zenz-v3.2-small-gguf */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "zenz-v3.2-small-gguf"; sourceTree = SOURCE_ROOT; };
+		C0E000000000000000000000 /* KoeWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KoeWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -170,6 +180,8 @@
 		55A000012F00000100000001 /* App */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = App; sourceTree = "<group>"; };
 		55A000012F00000100000002 /* Features */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Features; sourceTree = "<group>"; };
 		55A000012F00000100000003 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Shared; sourceTree = "<group>"; };
+		C0E000000000000000000002 /* KoeWidget */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = KoeWidget; sourceTree = "<group>"; };
+		C0E000000000000000000003 /* KoeShared */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = KoeShared; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -215,12 +227,21 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C0E000000000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		1A3DC1B92500D44A002CAA93 = {
 			isa = PBXGroup;
 			children = (
+				C0E000000000000000000002 /* KoeWidget */,
+				C0E000000000000000000003 /* KoeShared */,
 				1AF3060029FE6C2800B4DAC3 /* AzooKeyCore */,
 				1AA346B42567F26000B41A16 /* Resources */,
 				1A3DC1C42500D44A002CAA93 /* MainApp */,
@@ -235,6 +256,7 @@
 		1A3DC1C32500D44A002CAA93 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				C0E000000000000000000000 /* KoeWidget.appex */,
 				1A3DC1C22500D44A002CAA93 /* azooKey.app */,
 				1A3DC1D82500D44E002CAA93 /* azooKeyTests.xctest */,
 				1A3DC1E32500D44E002CAA93 /* azooKeyUITests.xctest */,
@@ -321,9 +343,11 @@
 			buildRules = (
 			);
 			dependencies = (
+				C0E000000000000000000012 /* PBXTargetDependency */,
 				1A3DC1FF2500D488002CAA93 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
+				C0E000000000000000000003 /* KoeShared */,
 				55252D7C2DBCC53800F0C8CA /* EmojiDictionary */,
 				559E90562CAC29E400E016FA /* Preview Content */,
 				55A000012F00000100000001 /* App */,
@@ -420,6 +444,29 @@
 			productReference = 1A3DC1F92500D488002CAA93 /* Keyboard.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		C0E000000000000000000004 /* KoeWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0E000000000000000000010 /* Build configuration list for PBXNativeTarget "KoeWidget" */;
+			buildPhases = (
+				C0E000000000000000000005 /* Sources */,
+				C0E000000000000000000006 /* Frameworks */,
+				C0E000000000000000000007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C0E000000000000000000002 /* KoeWidget */,
+				C0E000000000000000000003 /* KoeShared */,
+			);
+			name = KoeWidget;
+			packageProductDependencies = (
+			);
+			productName = KoeWidget;
+			productReference = C0E000000000000000000000 /* KoeWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -463,6 +510,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				C0E000000000000000000004 /* KoeWidget */,
 				1A3DC1C12500D44A002CAA93 /* azooKey */,
 				1A3DC1D72500D44E002CAA93 /* azooKeyTests */,
 				1A3DC1E22500D44E002CAA93 /* azooKeyUITests */,
@@ -512,6 +560,13 @@
 				1AC03159251103EF004CA505 /* Designs.xcassets in Resources */,
 				557D9E022ABF320F0028F3A0 /* Localizable.xcstrings in Resources */,
 				1A7F547126A96A5F0032E91E /* AzooKeyIcon-Regular.otf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0E000000000000000000007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -589,6 +644,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C0E000000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -606,6 +668,11 @@
 			isa = PBXTargetDependency;
 			target = 1A3DC1F82500D488002CAA93 /* Keyboard */;
 			targetProxy = 1A3DC1FE2500D488002CAA93 /* PBXContainerItemProxy */;
+		};
+		C0E000000000000000000012 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C0E000000000000000000004 /* KoeWidget */;
+			targetProxy = C0E000000000000000000011 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -754,6 +821,7 @@
 		1A3DC1ED2500D44E002CAA93 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) KOE_APP";
 				ASSETCATALOG_COMPILER_APPICON_NAME = azooKey;
 				CLANG_USE_OPTIMIZATION_PROFILE = YES;
 				CODE_SIGN_ENTITLEMENTS = MainApp/azooKey.entitlements;
@@ -763,7 +831,7 @@
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = MainApp/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -787,6 +855,7 @@
 		1A3DC1EE2500D44E002CAA93 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) KOE_APP";
 				ASSETCATALOG_COMPILER_APPICON_NAME = azooKey;
 				CLANG_USE_OPTIMIZATION_PROFILE = YES;
 				CODE_SIGN_ENTITLEMENTS = MainApp/azooKey.entitlements;
@@ -797,7 +866,7 @@
 				"GCC_OPTIMIZATION_LEVEL[arch=*]" = s;
 				INFOPLIST_FILE = MainApp/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -977,6 +1046,54 @@
 			};
 			name = Release;
 		};
+		C0E000000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = KoeWidget/KoeWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = KoeWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 3.1.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yasuya.koekb.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C0E000000000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = KoeWidget/KoeWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = KoeWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 3.1.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yasuya.koekb.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1021,6 +1138,15 @@
 			buildConfigurations = (
 				1A3DC2022500D488002CAA93 /* Debug */,
 				1A3DC2032500D488002CAA93 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0E000000000000000000010 /* Build configuration list for PBXNativeTarget "KoeWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0E000000000000000000008 /* Debug */,
+				C0E000000000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
