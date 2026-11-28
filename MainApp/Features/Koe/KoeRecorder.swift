@@ -167,6 +167,11 @@ final class KoeRecorder: ObservableObject {
         bgTask = UIApplication.shared.beginBackgroundTask(withName: "koe-upload") { [weak self] in
             Task { @MainActor in self?.expireBackground() }
         }
+        // 送信は待たずに返す: 背面タップや Dynamic Island の停止がアップロード（最大 180 秒）を待って固まらないように
+        Task { await self.sendRecording() }
+    }
+
+    private func sendRecording() async {
         do {
             log("PC へ送信")
             let (text, note) = try await upload()
@@ -174,6 +179,7 @@ final class KoeRecorder: ObservableObject {
             lastText = text
             if text.isEmpty {
                 status = "声が聞き取れませんでした"
+                KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
             } else {
                 UIPasteboard.general.string = text
                 KoeKeys.defaults.set(text, forKey: KoeKeys.result)
@@ -185,6 +191,7 @@ final class KoeRecorder: ObservableObject {
         } catch {
             log("送信失敗: \(error.localizedDescription)")
             status = error.localizedDescription
+            KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
             notify(title: "koe: 失敗しました", body: status)
             endActivity("失敗しました")
         }
