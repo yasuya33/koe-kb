@@ -1,0 +1,61 @@
+# koe-kb: Mac が無いので GitHub の macOS でビルドし、Sideloadly で入れられる .ipa を作る（azooKey 本家の CI に合わせた設定）
+name: build-ipa
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+      - name: Cache DerivedData
+        uses: actions/cache@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: ${{ runner.os }}-${{ runner.arch }}-xcode-26.3-koe-${{ hashFiles('**/project.pbxproj', '**/Package.swift', '**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-xcode-26.3-koe-
+      - name: Build（署名なし）
+        run: |
+          start=$(date +%s)
+          xcodebuild build -project azooKey.xcodeproj -scheme MainApp -sdk iphoneos -configuration Release \
+            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || true
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)|\*\* " build.log | head -80
+          echo "ビルド時間: $(( $(date +%s) - start )) 秒"
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: entitlements を付けて ad-hoc 署名し .ipa にまとめる（Sideloadly が付け直す）
+        run: |
+          APP=$(find ~/Library/Developer/Xcode/DerivedData -type d -name "*.app" -path "*/Build/Products/Release-iphoneos/*" -prune | head -1)
+          test -n "$APP"
+          echo "APP=$APP"; ls "$APP/PlugIns" || true
+          find "$APP" -name "*.framework" -type d -prune | while read f; do codesign -f -s - "$f"; done
+          for ex in "$APP"/PlugIns/*.appex; do
+            case "$(basename "$ex")" in
+              Keyboard.appex) codesign -f -s - --entitlements Keyboard/Keyboard.entitlements "$ex" ;;
+              *) codesign -f -s - "$ex" ;;
+            esac
+          done
+          codesign -f -s - --entitlements MainApp/azooKey.entitlements "$APP"
+          codesign -d --entitlements - "$APP" 2>/dev/null | grep -A3 application-groups || true
+          mkdir Payload && cp -R "$APP" Payload/ && zip -qry koe-kb.ipa Payload
+          ls -la koe-kb.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: koe-kb-ipa
+          path: koe-kb.ipa
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
