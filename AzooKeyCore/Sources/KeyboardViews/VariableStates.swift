@@ -213,6 +213,8 @@ public final class VariableStates: ObservableObject {
     @Published public var koeWaiting = false
     /// koe: 上の段から開いた一覧（履歴・モード。nil なら閉じている）
     @Published public var koePanel: KoePanel?
+    /// koe: キーボードのフルアクセスが無い（結果を受け取れないので案内を出す）
+    @Published public var koeNoFullAccess = false
     /// koe: いまのモード（上の段の左に出す）
     @Published public var koeMode: KoeKeyboardStore.Mode?
 

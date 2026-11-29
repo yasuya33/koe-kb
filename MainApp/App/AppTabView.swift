@@ -32,7 +32,10 @@ struct AppTabView: View {
                 }
                 .tag(AppRouter.Tab.settings)
         }
-        .onAppear { KoeSettings.applyAppearance() }
+        .onAppear {
+            KoeSettings.applyAppearance()
+            KoeHostReturn.shared.start()  // キーボードから開かれたときに、元のアプリへ戻れるように
+        }
         // 「キーボードから直接録音」がオンなら、アプリを開いたときに待機を始め直す（iOS に止められていた場合など）
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {

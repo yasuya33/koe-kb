@@ -25,9 +25,12 @@ final class AppRouter: ObservableObject {
                 selectedTab = .koe
                 // キーボードの上の段で選んだモード（mode=）で録る
                 let mode = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "mode" }?.value
+                KoeHostReturn.shared.start()
                 Task { @MainActor in
                     if let mode { KoeRecorder.shared.setModeFromKeyboard(mode) }
                     await KoeRecorder.shared.toggleFromKeyboard()
+                    // 録音が始まったら、キーボードを使っていたアプリへ自動で戻る（録音は裏で続く）
+                    if KoeRecorder.shared.isRecording { await KoeHostReturn.shared.returnToHost() }
                 }
                 return
             }

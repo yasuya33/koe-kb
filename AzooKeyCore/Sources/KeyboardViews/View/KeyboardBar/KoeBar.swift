@@ -104,6 +104,30 @@ public enum KoeKeyboardStore {
 public enum KoePanel: Equatable {
     case history([KoeKeyboardStore.Item])
     case modes([KoeKeyboardStore.Mode], selected: String)
+    case notice(title: String, text: String)
+}
+
+/// KoeStyle のアイコンの図柄（左の音の波 → 右の文字の行）。アプリアイコン（1024 角の x 218〜796, y 322〜702）と同じ形
+public struct KoeStyleGlyph: Shape {
+    public init() {}
+
+    public func path(in rect: CGRect) -> Path {
+        let s: CGFloat = min(rect.width / 578, rect.height / 380)
+        let ox: CGFloat = rect.midX - 289 * s - 218 * s
+        let oy: CGFloat = rect.midY - 190 * s - 322 * s
+        var p = Path()
+        let bars: [(CGFloat, CGFloat)] = [(250, 190), (352, 380), (454, 260)]  // 縦の棒の中心 x と高さ
+        for (cx, h) in bars {
+            let r = CGRect(x: ox + (cx - 32) * s, y: oy + (512 - h / 2) * s, width: 64 * s, height: h * s)
+            p.addRoundedRect(in: r, cornerSize: CGSize(width: 32 * s, height: 32 * s))
+        }
+        let lines: [(CGFloat, CGFloat)] = [(404, 250), (512, 250), (620, 160)]  // 横線の中心 y と長さ
+        for (cy, len) in lines {
+            let r = CGRect(x: ox + 546 * s, y: oy + (cy - 29) * s, width: len * s, height: 58 * s)
+            p.addRoundedRect(in: r, cornerSize: CGSize(width: 29 * s, height: 29 * s))
+        }
+        return p
+    }
 }
 
 @MainActor
@@ -113,8 +137,11 @@ struct KoeBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
     @EnvironmentObject private var variableStates: VariableStates
     let undoAction: VariableStates.UndoAction?
 
-    /// 録音ボタンの色（アプリのアイコンと同じ系統の青）
-    static var brand: Color { Color(red: 0.33, green: 0.48, blue: 0.98) }
+    /// 録音ボタンの色（アプリのアイコンと同じグラデーション）
+    static var brand: LinearGradient {
+        LinearGradient(colors: [Color(red: 0.20, green: 0.70, blue: 1.00), Color(red: 0.40, green: 0.30, blue: 0.95)],
+                       startPoint: .top, endPoint: .bottom)
+    }
 
     private var textColor: Color { theme.resultTextColor.color }
     /// 分からないうちは「おまかせ」と出すが、本体には送らない（本体のモードを勝手に変えない）
@@ -128,6 +155,22 @@ struct KoeBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
     var body: some View {
         HStack(spacing: 4) {
             modePill
+            if variableStates.koeNoFullAccess {
+                // フルアクセスが無いと、文字起こしの結果（クリップボード経由）を読めず入力欄に入れられない
+                Button {
+                    KeyboardFeedback<Extension>.click()
+                    variableStates.koePanel = .notice(
+                        title: "フルアクセスをオンにしてください",
+                        text: "文字起こしの結果はクリップボード経由で受け取るので、キーボードの「フルアクセス」が必要です。\n\n設定 → 一般 → キーボード → キーボード → KoeStyle →「フルアクセスを許可」をオンにしてください。"
+                    )
+                } label: {
+                    Label("フルアクセスが必要", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+            }
             iconButton("clock.arrow.circlepath", "履歴") {
                 variableStates.koePanel = .history(KoeKeyboardStore.shared().history)
             }
@@ -224,9 +267,9 @@ struct KoeBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
                     .frame(height: h)
                     .background(Capsule().fill(textColor.opacity(0.09)))
                 } else {
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
+                    KoeStyleGlyph()
+                        .fill(Color.white)
+                        .frame(width: h * 0.56, height: h * 0.38)
                         .frame(width: h, height: h)
                         .background(Circle().fill(Self.brand))
                 }
@@ -331,6 +374,13 @@ struct KoePanelView<Extension: ApplicationSpecificKeyboardViewExtension>: View {
                         }
                     }
                 }
+            case let .notice(_, text):
+                ScrollView {
+                    Text(text)
+                        .font(.callout)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                }
             }
         }
         .foregroundStyle(theme.resultTextColor.color)
@@ -341,6 +391,7 @@ struct KoePanelView<Extension: ApplicationSpecificKeyboardViewExtension>: View {
         switch panel {
         case .history: "履歴（タップで入力）"
         case .modes: "モード"
+        case let .notice(title, _): title
         }
     }
 

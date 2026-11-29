@@ -36,6 +36,7 @@ private enum KoeKeyboardDarwin {
 @MainActor private weak var koeCurrent: KeyboardViewController?
 @MainActor private var koeObserving = false
 @MainActor private var koeWatchTask: Task<Void, Never>?
+@MainActor private var koeStoppedAt: Double = 0  // 上の段で録音を止めた時刻（結果を待っている）
 
 extension KeyboardViewController {
     private var koeDefaults: UserDefaults { SharedStore.userDefaults }
@@ -58,6 +59,7 @@ extension KeyboardViewController {
             KoeKeyboardStore.sendMode(m)
         }
         let wasRecording = koeAppRecording
+        if wasRecording { koeStoppedAt = now }
         koeAppRecording.toggle()  // 次の生存の合図で本当の状態に戻る
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                              CFNotificationName(KoeKeyboardDarwin.toggle as CFString), nil, nil, true)
@@ -86,10 +88,24 @@ extension KeyboardViewController {
     private func koeSyncBar() {
         let now = Date().timeIntervalSince1970
         let alive = now - koeLastAlive < 2.5
-        let since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
+        var since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
         let recording = alive && koeAppRecording
+        if koeStoppedAt > 0, !recording {
+            if since <= 0 {
+                koeStoppedAt = 0  // 入れ終わった・失敗の合図が来た
+            } else if UIPasteboard.general.changeCount != koePasteboardCount {
+                // 予備: 結果の合図を取りこぼしても、本体がクリップボードに入れていれば入れる
+                koeInsertFromResult(more: false)
+            } else if now - koeStoppedAt > 60 {
+                // 止めてから 60 秒たっても届かなければ待つのをやめる（「文字起こし中」が残り続けないように）
+                koeDefaults.set(0, forKey: KoeKeyboardKeys.pendingSince)
+                koeStoppedAt = 0
+            }
+            since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
+        }
         let waiting = alive && since > 0 && now - since <= 600
         let vs = Self.variableStates
+        if vs.koeNoFullAccess == hasFullAccess { vs.koeNoFullAccess = !hasFullAccess }
         if vs.koeRecording != recording { vs.koeRecording = recording }
         if vs.koeWaiting != waiting { vs.koeWaiting = waiting }
         if !recording, !KoeLevelMeter.shared.levels.isEmpty { KoeLevelMeter.shared.levels = [] }
@@ -132,7 +148,10 @@ extension KeyboardViewController {
             Task { @MainActor in koeCurrent?.koeInsertFromResult(more: true) }
         }, KoeKeyboardDarwin.resultMore as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
-            Task { @MainActor in SharedStore.userDefaults.set(0, forKey: KoeKeyboardKeys.pendingSince) }
+            Task { @MainActor in
+                SharedStore.userDefaults.set(0, forKey: KoeKeyboardKeys.pendingSince)
+                koeStoppedAt = 0
+            }
         }, KoeKeyboardDarwin.failed as CFString, nil, .deliverImmediately)
     }
 
@@ -152,6 +171,7 @@ extension KeyboardViewController {
         KoeKeyboardStore.remember(text)
         koeDefaults.set(more ? Date().timeIntervalSince1970 : 0, forKey: KoeKeyboardKeys.pendingSince)
         koePasteboardCount = UIPasteboard.general.changeCount
+        if !more { koeStoppedAt = 0 }
         Self.action.registerAction(.input(text, simplyInsert: true), variableStates: Self.variableStates)
     }
 
