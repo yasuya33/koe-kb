@@ -87,6 +87,8 @@ struct KoeHomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("KoeStyle")
                     .font(.largeTitle.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .fontDesign(.rounded)
                     .foregroundStyle(KoeTheme.textPrimary)
                 Text("話して、整えて、入力する")
@@ -316,7 +318,10 @@ struct KoeHomeView: View {
 
     private func loadModes() async {
         modes = await KoeSettings.fetchModes()
-        defer { KoeHistory.shared.shareWithKeyboard() }  // キーボードのモード選択に一覧を渡す
+        defer {
+            KoeHistory.shared.shareWithKeyboard()  // キーボードのモード選択に一覧を渡す
+            KoeRecorder.shared.observeKeyboardModes()
+        }
         // PC 側でいまのモードが消えていたら先頭に切り替えて保存する（画面と送信のモードをそろえる）
         if !modes.contains(where: { $0.id == mode }), let first = modes.first {
             mode = first.id

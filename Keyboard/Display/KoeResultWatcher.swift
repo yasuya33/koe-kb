@@ -92,7 +92,7 @@ extension KeyboardViewController {
         let vs = Self.variableStates
         if vs.koeRecording != recording { vs.koeRecording = recording }
         if vs.koeWaiting != waiting { vs.koeWaiting = waiting }
-        if !recording, !vs.koeLevels.isEmpty { vs.koeLevels = [] }
+        if !recording, !KoeLevelMeter.shared.levels.isEmpty { KoeLevelMeter.shared.levels = [] }
     }
 
     func koeStopWatching() {
@@ -111,8 +111,8 @@ extension KeyboardViewController {
             CFNotificationCenterAddObserver(center, nil, { _, _, name, _, _ in
                 guard let raw = name?.rawValue as String?, let n = Int(raw.suffix(1)) else { return }
                 Task { @MainActor in
-                    let vs = KeyboardViewController.variableStates
-                    vs.koeLevels = Array((vs.koeLevels + [Double(n) / 7]).suffix(16))
+                    let meter = KoeLevelMeter.shared
+                    meter.levels = Array((meter.levels + [Double(n) / 7]).suffix(16))
                 }
             }, "com.yasuya.koekb.level.\(n)" as CFString, nil, .deliverImmediately)
         }

@@ -34,47 +34,51 @@ public enum KoeKeyboardStore {
         var history: [Item]
         var modes: [Mode]
         var mode: String?
+        var modeAt: Date?  // 本体でモードが最後に変わった時刻（キーボードで選んだものより新しければ本体が勝つ）
     }
 
     /// 本体 → キーボード: 名前付きペーストボード（同じ開発者のアプリ同士で読める。App Group が無い署名でも届く）。
     /// 本体の MainApp/Features/Koe/KoeHistory.swift と同じ名前・形
     static let sharedPasteboard = "com.yasuya.koekb.history"
-    /// キーボード → 本体: 選んだモードの ID と、その合図（Darwin 通知）。本体の KoeShared/KoeShared.swift と同じ名前
-    static let modePasteboard = "com.yasuya.koekb.kbmode"
-    static let modeChanged = "com.yasuya.koekb.mode"
+    /// キーボード → 本体: 選んだモード。待機中の本体はバックグラウンドでペーストボードを読めないので、
+    /// ID を Darwin 通知の名前の後ろに付けて送る（本体の KoeShared/KoeShared.swift の KoeDarwin.modePrefix と同じ）
+    static let modePrefix = "com.yasuya.koekb.mode."
     private static let cacheKey = "koe.keyboardShared"
     private static let chosenKey = "koe.keyboardMode"
+    private static let chosenAtKey = "koe.keyboardModeAt"
 
     /// 本体が置いた中身。名前付きペーストボードは本体が終了すると消えるので、読めた分を手元にも残しておく
     @MainActor static func shared() -> Shared {
         if let s = UIPasteboard(name: UIPasteboard.Name(sharedPasteboard), create: false)?.string,
            let v = try? JSONDecoder().decode(Shared.self, from: Data(s.utf8)) {
             save(v)
-            if UserDefaults.standard.string(forKey: chosenKey) == v.mode {
-                UserDefaults.standard.removeObject(forKey: chosenKey)  // 選んだモードが本体に届いた
+            let d = UserDefaults.standard
+            // 選んだモードが本体に届いた、または後から本体で別のモードが選ばれた
+            if d.string(forKey: chosenKey) == v.mode || (v.modeAt ?? .distantPast) > Date(timeIntervalSince1970: d.double(forKey: chosenAtKey)) {
+                d.removeObject(forKey: chosenKey)
             }
             return v
         }
         return cached() ?? Shared(history: [], modes: [], mode: nil)
     }
 
-    /// いまのモード（キーボードで選んだものが本体に届くまではそちらを出す）
-    @MainActor public static func currentMode() -> Mode {
+    /// いまのモード（キーボードで選んだものが本体に届くまではそちらを出す）。まだ何も分からなければ nil
+    @MainActor public static func currentMode() -> Mode? {
         let s = shared()
-        let id = UserDefaults.standard.string(forKey: chosenKey) ?? s.mode ?? "auto"
+        guard let id = UserDefaults.standard.string(forKey: chosenKey) ?? s.mode else { return nil }
         return s.modes.first { $0.id == id } ?? Mode(id: id, name: id == "auto" ? "おまかせ" : id)
     }
 
     @MainActor static func choose(_ m: Mode) {
         UserDefaults.standard.set(m.id, forKey: chosenKey)
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: chosenAtKey)
         sendMode(m.id)
     }
 
     /// 選んだモードを本体に渡す（待機中ならすぐ反映される。録音を始めるときにも渡し直す）
-    @MainActor public static func sendMode(_ id: String) {
-        UIPasteboard(name: UIPasteboard.Name(modePasteboard), create: true)?.string = id
+    public static func sendMode(_ id: String) {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-                                             CFNotificationName(modeChanged as CFString), nil, nil, true)
+                                             CFNotificationName((modePrefix + id) as CFString), nil, nil, true)
     }
 
     /// koe の結果を入力欄に入れたときに覚えておく（本体の履歴が読めないときの予備）
@@ -113,6 +117,7 @@ struct KoeBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
     static var brand: Color { Color(red: 0.33, green: 0.48, blue: 0.98) }
 
     private var textColor: Color { theme.resultTextColor.color }
+    /// 分からないうちは「おまかせ」と出すが、本体には送らない（本体のモードを勝手に変えない）
     private var mode: KoeKeyboardStore.Mode { variableStates.koeMode ?? .init(id: "auto", name: "おまかせ") }
     /// ボタンの高さ（段の高さに合わせる）
     private var h: CGFloat {
@@ -189,12 +194,16 @@ struct KoeBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
             KeyboardFeedback<Extension>.click()
             // KeyboardViewController.openApp が受け取り、KoeStyle が待機中なら画面を切り替えずに録音 / 停止する。
             // 待機が切れていれば KoeStyle が開く（URL のモードで録音を始める）
-            action.registerAction(.openApp("azooKey://koe/record?mode=\(mode.id)"), variableStates: variableStates)
+            var url = "azooKey://koe/record"
+            if let id = variableStates.koeMode?.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+                url += "?mode=\(id)"
+            }
+            action.registerAction(.openApp(url), variableStates: variableStates)
         } label: {
             Group {
                 if variableStates.koeRecording {
                     HStack(spacing: 8) {
-                        KoeLevelBars(levels: variableStates.koeLevels)
+                        KoeLevelBars()
                             .frame(width: 66, height: h * 0.55)
                         Image(systemName: "stop.fill")
                             .font(.system(size: 12, weight: .bold))
@@ -229,12 +238,20 @@ struct KoeBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
     }
 }
 
+/// 録音中の声の大きさ。1 秒に 10 回変わるので VariableStates とは分ける（キーボード全体を描き直さないように）
+@MainActor
+public final class KoeLevelMeter: ObservableObject {
+    public static let shared = KoeLevelMeter()
+    @Published public var levels: [Double] = []  // 0〜1、新しいものが後ろ
+}
+
 /// 録音中の声の大きさ（新しいものが右）
 private struct KoeLevelBars: View {
-    let levels: [Double]
+    @ObservedObject private var meter = KoeLevelMeter.shared
     private static let count = 12
 
     var body: some View {
+        let levels = meter.levels
         let padded = Array(repeating: 0.0, count: max(0, Self.count - levels.count)) + levels.suffix(Self.count)
         GeometryReader { geo in
             HStack(alignment: .center, spacing: 2) {

@@ -65,6 +65,7 @@ enum KoeSettings {
     static func setMode(id: String, name: String) {
         KoeKeys.defaults.set(id, forKey: KoeKeys.mode)
         KoeKeys.defaults.set(name, forKey: KoeKeys.modeName)
+        KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.modeAt)
     }
 
     static func transcribeURL() -> URL? {

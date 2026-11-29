@@ -215,8 +215,6 @@ public final class VariableStates: ObservableObject {
     @Published public var koePanel: KoePanel?
     /// koe: いまのモード（上の段の左に出す）
     @Published public var koeMode: KoeKeyboardStore.Mode?
-    /// koe: 録音中の声の大きさ（0〜1、新しいものが後ろ）
-    @Published public var koeLevels: [Double] = []
 
     public func setSurroundingText(leftSide: String, center: String, rightSide: String) {
         self.surroundingText.leftSideText = leftSide

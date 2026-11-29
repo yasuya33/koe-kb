@@ -54,10 +54,11 @@ final class KoeHistory: ObservableObject {
     func shareWithKeyboard() {
         struct Item: Encodable { let text: String; let date: Date }
         struct Mode: Encodable { let id: String; let name: String }
-        struct Shared: Encodable { let history: [Item]; let modes: [Mode]; let mode: String }
+        struct Shared: Encodable { let history: [Item]; let modes: [Mode]; let mode: String; let modeAt: Date }
         let shared = Shared(history: items.filter { !$0.text.isEmpty }.prefix(30).map { Item(text: $0.text, date: $0.date) },
                             modes: KoeSettings.cachedModes.map { Mode(id: $0.id, name: $0.name) },
-                            mode: KoeSettings.mode)
+                            mode: KoeSettings.mode,
+                            modeAt: Date(timeIntervalSince1970: KoeKeys.defaults.double(forKey: KoeKeys.modeAt)))
         guard let data = try? JSONEncoder().encode(shared) else { return }
         UIPasteboard(name: UIPasteboard.Name("com.yasuya.koekb.history"), create: true)?.string = String(decoding: data, as: UTF8.self)
     }

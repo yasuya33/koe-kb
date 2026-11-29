@@ -144,10 +144,7 @@ final class KoeRecorder: ObservableObject {
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
             Task { @MainActor in KoeRecorder.shared.keyboardToggled() }
         }, KoeDarwin.toggle as CFString, nil, .deliverImmediately)
-        // キーボードの上の段でモードを選んだ
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
-            Task { @MainActor in KoeRecorder.shared.applyKeyboardMode() }
-        }, KoeDarwin.mode as CFString, nil, .deliverImmediately)
+        observeKeyboardModes()
         let nc = NotificationCenter.default
         nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
             let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
@@ -202,10 +199,18 @@ final class KoeRecorder: ObservableObject {
         log("キーボードでモードを「\(name)」に")
     }
 
-    /// キーボードが名前付きペーストボードに置いたモードを読む
-    func applyKeyboardMode() {
-        if let id = UIPasteboard(name: UIPasteboard.Name("com.yasuya.koekb.kbmode"), create: false)?.string {
-            setModeFromKeyboard(id)
+    private var observedModes: Set<String> = []
+
+    /// キーボードの上の段でモードを選んだ合図を受ける。待機中（バックグラウンド）はペーストボードを読めないので、
+    /// モードごとに「com.yasuya.koekb.mode.<ID>」という名前の Darwin 通知を待つ（一覧が増えたら呼び直す）
+    func observeKeyboardModes() {
+        for m in KoeSettings.cachedModes where !observedModes.contains(m.id) {
+            observedModes.insert(m.id)
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, name, _, _ in
+                guard let raw = name?.rawValue as String?, raw.hasPrefix(KoeDarwin.modePrefix) else { return }
+                let id = String(raw.dropFirst(KoeDarwin.modePrefix.count))
+                Task { @MainActor in KoeRecorder.shared.setModeFromKeyboard(id) }
+            }, (KoeDarwin.modePrefix + m.id) as CFString, nil, .deliverImmediately)
         }
     }
 
@@ -225,7 +230,6 @@ final class KoeRecorder: ObservableObject {
     /// キーボードのマイク（待機中だけ届く Darwin 通知）
     func keyboardToggled() {
         guard inSession else { return }
-        applyKeyboardMode()
         log("キーボードから録音 / 停止")
         Task { await toggle(keepSession: true, fromKeyboard: true) }
     }
@@ -277,30 +281,36 @@ final class KoeRecorder: ObservableObject {
         lastUsed = Date()
         log(persistent ? "待機を開始" : "マイクを開いた")
         loop = Task { [weak self] in
-            var tick = 0
+            var lastAlive = Date.distantPast
+            var lastCheck = Date()
             while !Task.isCancelled {
                 guard let self else { return }
-                // 生存の合図。キーボードはこれが 2 秒以内に届いていれば本体を開かない
-                if tick % 5 == 0 { KoeDarwin.post(self.isRecording ? KoeDarwin.aliveRecording : KoeDarwin.aliveIdle) }
-                // App Group がある署名のときだけ（無料署名ではキーボードから読めないので書かない）
-                if tick % 10 == 0, KoeKeys.groupAvailable {
-                    KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.sessionAlive)
+                let now = Date()
+                // 生存の合図（0.5 秒ごと）。キーボードはこれが 2.5 秒以内に届いていれば本体を開かない
+                if now.timeIntervalSince(lastAlive) >= 0.5 {
+                    lastAlive = now
+                    KoeDarwin.post(self.isRecording ? KoeDarwin.aliveRecording : KoeDarwin.aliveIdle)
+                    // App Group がある署名のときだけ（無料署名ではキーボードから読めないので書かない）
+                    if KoeKeys.groupAvailable { KoeKeys.defaults.set(now.timeIntervalSince1970, forKey: KoeKeys.sessionAlive) }
                 }
                 // キーボードの上の段に、録音中の声の大きさを出す
                 if self.isRecording { KoeDarwin.post(KoeDarwin.level(min(7, Int(self.audioLevel * 8)))) }
-                tick += 1
                 // 止め忘れ（経路の変化で録音が切り替わったときなど）で録り続けないように
                 if self.isRecording, Date().timeIntervalSince(self.startedAt) > self.maxSeconds {
                     self.log("最長時間に達したので停止")
                     self.stop()
                 }
-                if tick % 10 == 0, self.persistent, !self.isRecording, self.uploads == 0, KoeSettings.sessionMinutes > 0,
-                   Date().timeIntervalSince(self.lastUsed) > Double(KoeSettings.sessionMinutes) * 60 {
-                    self.log("しばらく使わなかったので待機を終了")
-                    self.endSession()
-                    return
+                if now.timeIntervalSince(lastCheck) >= 1 {
+                    lastCheck = now
+                    if self.persistent, !self.isRecording, self.uploads == 0, KoeSettings.sessionMinutes > 0,
+                       now.timeIntervalSince(self.lastUsed) > Double(KoeSettings.sessionMinutes) * 60 {
+                        self.log("しばらく使わなかったので待機を終了")
+                        self.endSession()
+                        return
+                    }
                 }
-                try? await Task.sleep(for: .milliseconds(100))
+                // 録音中だけ細かく回す（声の大きさを送るため）。待機中は電池のためにゆっくり
+                try? await Task.sleep(for: .milliseconds(self.isRecording ? 100 : 250))
             }
         }
     }

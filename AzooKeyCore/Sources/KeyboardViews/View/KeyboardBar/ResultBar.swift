@@ -64,7 +64,7 @@ struct ResultBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
     var body: some View {
         Group {
             if variableStates.resultModel.displayState == .nothing {
-                // koe: 何も入力していないときは azooKey のアイコンの代わりに「音声入力・ペースト・履歴」を並べる
+                // koe: 何も入力していないときは azooKey のアイコンの代わりに KoeStyle の段（モード・履歴・ペースト・録音）を並べる
                 // （azooKey のタブバーは、この段の空いたところの長押しで開ける）
                 KoeBar<Extension>(undoAction: undoButtonAction)
                 .onAppear {
