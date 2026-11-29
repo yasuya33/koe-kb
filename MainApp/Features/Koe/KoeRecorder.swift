@@ -216,9 +216,9 @@ final class KoeRecorder: ObservableObject {
     /// 録音中の録音がキーボードから始めたものか（画面に「◀ で戻って話せます」と出す）
     var recordingFromKeyboard: Bool { isRecording && captureFromKeyboard }
 
-    /// 「キーボードから直接録音」をオンにしている人は、アプリを開いたときに待機を始め直す（iOS に止められていた場合など）
+    /// アプリを開いたときに、キーボード用の待機を始め直す（iOS に止められていた場合など。キーボードのマイクで画面を切り替えずに済むように）
     func resumeStandbyIfWanted() async {
-        guard KoeSettings.standbyWanted, KoeSettings.isConfigured, !inSession else { return }
+        guard KoeSettings.isConfigured, !inSession else { return }
         do {
             try await startSessionForKeyboard()
         } catch {
@@ -282,7 +282,6 @@ final class KoeRecorder: ObservableObject {
         log(persistent ? "待機を開始" : "マイクを開いた")
         loop = Task { [weak self] in
             var lastAlive = Date.distantPast
-            var lastCheck = Date()
             while !Task.isCancelled {
                 guard let self else { return }
                 let now = Date()
@@ -300,15 +299,6 @@ final class KoeRecorder: ObservableObject {
                 if self.isRecording, Date().timeIntervalSince(self.startedAt) > self.maxSeconds {
                     self.log("最長時間に達したので停止")
                     self.stop()
-                }
-                if now.timeIntervalSince(lastCheck) >= 1 {
-                    lastCheck = now
-                    if self.persistent, !self.isRecording, self.uploads == 0, KoeSettings.sessionMinutes > 0,
-                       now.timeIntervalSince(self.lastUsed) > Double(KoeSettings.sessionMinutes) * 60 {
-                        self.log("しばらく使わなかったので待機を終了")
-                        self.endSession()
-                        return
-                    }
                 }
                 // 録音中だけ細かく回す（声の大きさを送るため）。待機中は電池のためにゆっくり
                 try? await Task.sleep(for: .milliseconds(self.isRecording ? 100 : 250))

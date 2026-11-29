@@ -15,8 +15,6 @@ enum KoeKeys {
     static let resultAt = "koe.lastResultAt"      // その時刻（1970 年からの秒）
     static let recording = "koe.recording"        // 本体が録音中か
     static let sessionAlive = "koe.sessionAlive"  // 待機中の本体が 1 秒ごとに書く時刻（App Group があるときの補助）
-    static let sessionMinutes = "koe.sessionMinutes" // 何分使わなければ待機を終えるか（0 ならオフにしない）
-    static let standbyWanted = "koe.standbyWanted"   // 「キーボードから直接録音」をオンにしているか（アプリを開いたら待機を始め直す）
     static let appearance = "koe.appearance"         // 見た目: system / light / dark
     static let pendingSince = "koe.pendingSince"  // キーボードのマイクを押した時刻
     static let server = "koe.server"              // https://<PC>.ts.net

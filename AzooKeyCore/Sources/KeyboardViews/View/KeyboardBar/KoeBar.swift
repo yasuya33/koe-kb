@@ -87,9 +87,11 @@ public enum KoeKeyboardStore {
     /// 本体から履歴・モード一覧・いまのモードを取り直して手元に残す。本体が動いていなければ false（前に取った分を使う）
     @MainActor @discardableResult public static func refresh() async -> Bool {
         guard let d = await fetch("/shared"), var s = try? JSONDecoder().decode(Shared.self, from: d) else { return false }
-        // キーボードが入れたのに本体の履歴にまだ無い分（本体のいちばん新しいものより後）は残す
+        // キーボードが入れたのに本体の履歴にまだ無い分だけ残す（同じ文は本体の分を使う。
+        // キーボードは入れた時刻で覚えるので本体の時刻より少し後になり、時刻だけで比べると二重になっていた）
         let newest = s.history.map(\.date).max() ?? .distantPast
-        let mine = (cached()?.history ?? []).filter { $0.date > newest }
+        let known = Set(s.history.map(\.text))
+        let mine = (cached()?.history ?? []).filter { $0.date > newest && !known.contains($0.text) }
         s.history = Array((mine + s.history).prefix(30))
         save(s)
         let defaults = UserDefaults.standard
@@ -129,7 +131,7 @@ public enum KoeKeyboardStore {
     /// koe の結果を入力欄に入れたときに覚えておく（本体の履歴が取れないときの予備）
     public static func remember(_ text: String) {
         var s = cached() ?? Shared(history: [], modes: [], mode: nil, modeAt: nil)
-        s.history = [Item(text: text, date: Date())] + s.history.prefix(29)
+        s.history = [Item(text: text, date: Date())] + s.history.filter { $0.text != text }.prefix(29)
         save(s)
     }
 

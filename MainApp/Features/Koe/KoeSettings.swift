@@ -13,18 +13,6 @@ enum KoeSettings {
     static var mode: String { KoeKeys.defaults.string(forKey: KoeKeys.mode) ?? "auto" }
     static var modeName: String { KoeKeys.defaults.string(forKey: KoeKeys.modeName) ?? "おまかせ" }
     static var isConfigured: Bool { server != nil && key != nil }
-    /// キーボード用の待機を何分使わなければ終えるか。0 ならオフにしない（既定。キーボードのマイクで koe に切り替わらないように）
-    static var sessionMinutes: Int {
-        get { KoeKeys.defaults.object(forKey: KoeKeys.sessionMinutes) as? Int ?? 0 }
-        set { KoeKeys.defaults.set(newValue, forKey: KoeKeys.sessionMinutes) }
-    }
-
-    /// 「キーボードから直接録音」をオンにしているか（既定はオン）
-    static var standbyWanted: Bool {
-        get { KoeKeys.defaults.object(forKey: KoeKeys.standbyWanted) as? Bool ?? true }
-        set { KoeKeys.defaults.set(newValue, forKey: KoeKeys.standbyWanted) }
-    }
-
     /// 見た目: system（端末に合わせる）/ light / dark
     static var appearance: String {
         get { KoeKeys.defaults.string(forKey: KoeKeys.appearance) ?? "system" }

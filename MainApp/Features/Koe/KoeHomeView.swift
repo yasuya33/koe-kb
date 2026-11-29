@@ -1,7 +1,7 @@
 //
 //  KoeHomeView.swift
-//  koe: 「声」タブ。目線は 上（いまの状態）→ 中央（録音ボタン）→ 下（最新の結果・履歴・キーボード待機）の順に流れる。
-//  よく触るもの（録音ボタン・結果のコピーと共有・履歴・待機のスイッチ）は親指が届く中央〜下に、
+//  koe: 「声」タブ。目線は 上（いまの状態）→ 中央（録音ボタン）→ 下（最新の結果・履歴）の順に流れる。
+//  よく触るもの（録音ボタン・結果のコピーと共有・履歴）は親指が届く中央〜下に、
 //  ときどきしか触らない設定（送り先・診断）は右上のボタンからシートに逃がしている
 //
 
@@ -41,7 +41,6 @@ struct KoeHomeView: View {
                         } else if let latest = history.items.first {
                             latestCard(latest)
                         }
-                        standbyCard
                     }
                 }
                 .padding(.horizontal, 20)
@@ -276,43 +275,6 @@ struct KoeHomeView: View {
         .padding(16)
         .koeGlass()
         .transition(.move(edge: .bottom).combined(with: .opacity))
-    }
-
-    private var standbyCard: some View {
-        HStack(spacing: 14) {
-            KoeIconTile(symbol: "keyboard", color: KoeTheme.idle, lit: rec.keyboardStandby)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("キーボードから直接録音").font(.headline).foregroundStyle(KoeTheme.textPrimary)
-                Text(rec.keyboardStandby ? "キーボードのマイクを押すと、KoeStyle に切り替わらずにその場で録音します"
-                                   : "オンにすると、キーボードのマイクを押しても KoeStyle に切り替わりません")
-                    .font(.footnote)
-                    .foregroundStyle(KoeTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            Toggle("キーボードから直接録音", isOn: Binding(
-                get: { rec.keyboardStandby },
-                set: { on in
-                    KoeSettings.standbyWanted = on
-                    if on {
-                        Task {
-                            do {
-                                try await rec.startSessionForKeyboard()
-                            } catch {
-                                rec.status = error.localizedDescription
-                            }
-                        }
-                    } else {
-                        rec.endSession()
-                    }
-                }
-            ))
-            .labelsHidden()
-            .tint(KoeTheme.idle)
-            .disabled(!configured)
-        }
-        .padding(16)
-        .koeGlass()
     }
 
     private func loadModes() async {
