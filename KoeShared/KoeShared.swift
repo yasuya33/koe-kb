@@ -14,9 +14,7 @@ enum KoeKeys {
     static let result = "koe.lastResult"          // 最後の結果（整形後）
     static let resultAt = "koe.lastResultAt"      // その時刻（1970 年からの秒）
     static let recording = "koe.recording"        // 本体が録音中か
-    static let sessionAlive = "koe.sessionAlive"  // 待機中の本体が毎秒書く時刻。新しければキーボードは本体を開かない
-    static let toggleAt = "koe.toggleAt"          // キーボードのマイクを押した時刻（待機中の本体が録音 / 停止する）
-    static let toggleNotification = "com.yasuya.koekb.toggle" // その合図の Darwin 通知
+    static let sessionAlive = "koe.sessionAlive"  // 待機中の本体が 1 秒ごとに書く時刻（App Group があるときの補助）
     static let sessionMinutes = "koe.sessionMinutes" // 何分使わなければ待機を終えるか
     static let pendingSince = "koe.pendingSince"  // キーボードのマイクを押した時刻
     static let server = "koe.server"              // https://<PC>.ts.net
@@ -28,6 +26,22 @@ enum KoeKeys {
 
     static var groupAvailable: Bool {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil
+    }
+}
+
+/// 本体とキーボードの合図（Darwin 通知）。App Group が付かない無料署名でもプロセスをまたいで届く。
+/// キーボードの Keyboard/Display/KoeResultWatcher.swift にも同じ名前がある
+enum KoeDarwin {
+    static let toggle = "com.yasuya.koekb.toggle"                // キーボード → 本体: 録音 / 停止
+    static let aliveIdle = "com.yasuya.koekb.alive.idle"         // 本体 → キーボード: 待機中（0.5 秒ごと）
+    static let aliveRecording = "com.yasuya.koekb.alive.rec"     // 本体 → キーボード: 録音中（0.5 秒ごと）
+    static let ended = "com.yasuya.koekb.ended"                  // 本体 → キーボード: 待機を終えた
+    static let result = "com.yasuya.koekb.result"                // 本体 → キーボード: 結果をクリップボードに入れた
+    static let failed = "com.yasuya.koekb.failed"                // 本体 → キーボード: 失敗（入力しない）
+
+    static func post(_ name: String) {
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(name as CFString), nil, nil, true)
     }
 }
 

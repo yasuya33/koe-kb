@@ -105,9 +105,10 @@ struct KoeHomeView: View {
                     Text("背面タップ: 設定 → アクセシビリティ → タッチ → 背面タップ →「koe で録音 / 停止」。1 回目で録音、2 回目で停止して送信。")
                     Text("停止は Dynamic Island を長押し、またはロック画面の「停止」でもできます。")
                     Text("キーボード: タブバーのマイクを押すと録音、もう一度押すと停止して、結果が入力欄に自動で入ります。待機していないときだけ koe-kb が開くので、左上の「◀」で戻ってから話してください。")
-                    Text(KoeKeys.groupAvailable ? "キーボードとの連携: 使えます（App Group あり）"
-                                                : "キーボードとの連携: App Group が使えません。結果はクリップボードから貼ってください")
-                        .foregroundStyle(KoeKeys.groupAvailable ? .green : .orange)
+                    Text(KoeKeys.groupAvailable ? "キーボードとの連携: App Group あり"
+                                                : "キーボードとの連携: App Group なし（無料署名）。結果はクリップボード経由で入力欄に入ります")
+                        .foregroundStyle(.secondary)
+                    Text("キーボードはクリップボードを読むので、設定 → 一般 → キーボード → koe-kb で「フルアクセスを許可」をオンにしてください。")
                 }
 
                 Section {

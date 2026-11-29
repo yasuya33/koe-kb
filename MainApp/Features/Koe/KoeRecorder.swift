@@ -42,8 +42,9 @@ final class KoeTapWriter: @unchecked Sendable {
     /// 書き込みを終えてファイルを閉じる。戻り値は録れた秒数
     func end() -> Double {
         lock.withLock {
-            let secs = file == nil ? 0 : Double(frames) / rate
+            let secs = Double(frames) / rate
             file = nil  // 解放でファイルが確定する
+            frames = 0
             return secs
         }
     }
@@ -55,16 +56,20 @@ final class KoeTapWriter: @unchecked Sendable {
                 try file.write(from: buf)
                 frames += AVAudioFramePosition(buf.frameLength)
             } catch {
-                self.file = nil
+                self.file = nil  // 以後は書かない。書けた分（frames）は送る
             }
         }
     }
 
-    /// タップを付ける。nonisolated にしておかないと、クロージャがメインアクター扱いになり音声スレッドで落ちる
-    nonisolated static func install(on node: AVAudioInputNode, writer: KoeTapWriter) {
-        node.installTap(onBus: 0, bufferSize: 4096, format: node.outputFormat(forBus: 0)) { buf, _ in
+    /// タップを付ける。nonisolated にしておかないと、クロージャがメインアクター扱いになり音声スレッドで落ちる。
+    /// 経路の切り替え途中は書式が 0Hz/0ch になり、そのまま付けると例外で落ちるので false を返す
+    nonisolated static func install(on node: AVAudioInputNode, writer: KoeTapWriter) -> Bool {
+        let fmt = node.outputFormat(forBus: 0)
+        guard fmt.sampleRate > 0, fmt.channelCount > 0 else { return false }
+        node.installTap(onBus: 0, bufferSize: 4096, format: fmt) { buf, _ in
             writer.write(buf)
         }
+        return true
     }
 }
 
@@ -100,20 +105,20 @@ final class KoeRecorder: ObservableObject {
     private var fileURL: URL?
     private var loop: Task<Void, Never>?
     private var starting = false
-    private var lastToggleHandled: Double = 0
+    private var sessionStarting = false
+    private var captureFromKeyboard = false  // いまの録音がキーボードからか（結果は入力欄に入るので通知を出さない）
 
     private init() {
         // 前回、待機中にアプリが終了させられていたら、キーボードが「待機中」と誤解しないよう戻す
         KoeKeys.defaults.set(0, forKey: KoeKeys.sessionAlive)
         KoeKeys.defaults.set(false, forKey: KoeKeys.recording)
-        lastToggleHandled = KoeKeys.defaults.double(forKey: KoeKeys.toggleAt)
         for a in Activity<KoeAttributes>.activities {
             Task { await a.end(nil, dismissalPolicy: .immediate) }
         }
-        // キーボードからの「録音 / 停止」。Darwin 通知はすぐ届くが中身を運べないので、合図にだけ使う
+        // キーボードからの「録音 / 停止」。Darwin 通知は App Group が無い署名（無料 Apple ID）でも届く
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
-            Task { @MainActor in KoeRecorder.shared.checkKeyboardToggle() }
-        }, KoeKeys.toggleNotification as CFString, nil, .deliverImmediately)
+            Task { @MainActor in KoeRecorder.shared.keyboardToggled() }
+        }, KoeDarwin.toggle as CFString, nil, .deliverImmediately)
         let nc = NotificationCenter.default
         nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
             let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
@@ -142,30 +147,27 @@ final class KoeRecorder: ObservableObject {
 
     /// キーボードのマイクで本体が開かれたとき。待機を始めて録音する（以後は画面を切り替えずに済む）
     func toggleFromKeyboard() async {
-        await toggle(keepSession: true)
+        await toggle(keepSession: true, fromKeyboard: true)
     }
 
-    private func toggle(keepSession: Bool) async {
+    private func toggle(keepSession: Bool, fromKeyboard: Bool = false) async {
         if isRecording {
             stop()
             return
         }
         do {
-            try await start(keepSession: keepSession)
+            try await start(keepSession: keepSession, fromKeyboard: fromKeyboard)
         } catch {
             // 背面タップから始めたときは画面が無いので、通知で知らせる
             notify(title: "koe: 録音できませんでした", body: error.localizedDescription)
         }
     }
 
-    /// キーボードが App Group に書いた「録音 / 停止」の時刻を見て、新しければ実行する
-    func checkKeyboardToggle() {
-        let at = KoeKeys.defaults.double(forKey: KoeKeys.toggleAt)
-        guard at > lastToggleHandled else { return }
-        lastToggleHandled = at
+    /// キーボードのマイク（待機中だけ届く Darwin 通知）
+    func keyboardToggled() {
         guard inSession else { return }
         log("キーボードから録音 / 停止")
-        Task { await toggle(keepSession: true) }
+        Task { await toggle(keepSession: true, fromKeyboard: true) }
     }
 
     // MARK: 待機セッション
@@ -182,10 +184,15 @@ final class KoeRecorder: ObservableObject {
     }
 
     func startSession() async throws {
-        guard !inSession else { return }
+        guard !inSession, !sessionStarting else { return }
+        sessionStarting = true  // 許可やセッション切り替えを待つあいだに二重にタップを付けないように
+        defer { sessionStarting = false }
         guard await AVAudioApplication.requestRecordPermission() else { throw KoeError.noMic }
         try await Self.activateSession()
-        KoeTapWriter.install(on: engine.inputNode, writer: writer)
+        guard KoeTapWriter.install(on: engine.inputNode, writer: writer) else {
+            Self.deactivateSession()
+            throw KoeError.recordFailed
+        }
         engine.prepare()
         do {
             try engine.start()
@@ -211,8 +218,9 @@ final class KoeRecorder: ObservableObject {
             var tick = 0
             while !Task.isCancelled {
                 guard let self else { return }
-                KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.sessionAlive)
-                self.checkKeyboardToggle()  // Darwin 通知を取りこぼしたときの保険
+                // 生存の合図。キーボードはこれが 2 秒以内に届いていれば本体を開かない
+                if tick % 2 == 0 { KoeDarwin.post(self.isRecording ? KoeDarwin.aliveRecording : KoeDarwin.aliveIdle) }
+                if tick % 4 == 0 { KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.sessionAlive) }
                 tick += 1
                 if tick % 4 == 0, self.persistent, !self.isRecording,
                    Date().timeIntervalSince(self.lastUsed) > Double(KoeSettings.sessionMinutes) * 60 {
@@ -237,6 +245,7 @@ final class KoeRecorder: ObservableObject {
         inSession = false
         persistent = false
         KoeKeys.defaults.set(0, forKey: KoeKeys.sessionAlive)
+        KoeDarwin.post(KoeDarwin.ended)
         if !isBusy { endActivity("待機を終了") }
         log("マイクを閉じた")
     }
@@ -252,8 +261,15 @@ final class KoeRecorder: ObservableObject {
     private func restartEngine() {
         guard inSession else { return }
         log("音声の経路が変わったので付け直し")
+        // 書式が変わるので、録音中ならそこまでの分を送ってから付け直す
+        if isRecording { stop() }
+        guard inSession else { return }
         engine.inputNode.removeTap(onBus: 0)
-        KoeTapWriter.install(on: engine.inputNode, writer: writer)
+        guard KoeTapWriter.install(on: engine.inputNode, writer: writer) else {
+            log("付け直し失敗（マイクの書式が読めない）")
+            endSession()
+            return
+        }
         engine.prepare()
         do {
             try engine.start()
@@ -267,7 +283,7 @@ final class KoeRecorder: ObservableObject {
     nonisolated private static func activateSession() async throws {
         try await Task.detached(priority: .userInitiated) {
             let s = AVAudioSession.sharedInstance()
-            try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers])
+            try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers])  // A2DP: 待機中もイヤホンの音質を落とさない（マイクは本体）
             try s.setActive(true)
         }.value
     }
@@ -280,7 +296,7 @@ final class KoeRecorder: ObservableObject {
 
     // MARK: 録音
 
-    func start(keepSession: Bool) async throws {
+    func start(keepSession: Bool, fromKeyboard: Bool = false) async throws {
         guard !isRecording, !starting else {
             log("開始を無視（録音中 \(isRecording) / 開始中 \(starting)）")
             return
@@ -291,6 +307,7 @@ final class KoeRecorder: ObservableObject {
         do {
             if keepSession { persistent = true }
             if !inSession { try await startSession() }
+            guard inSession, engine.isRunning else { throw KoeError.recordFailed }
             let fmt = engine.inputNode.outputFormat(forBus: 0)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("koe-\(UUID().uuidString).m4a")
             let settings: [String: Any] = [
@@ -311,6 +328,7 @@ final class KoeRecorder: ObservableObject {
             throw error
         }
         isRecording = true
+        captureFromKeyboard = fromKeyboard
         startedAt = Date()
         lastUsed = Date()
         status = "録音中…"
@@ -346,15 +364,18 @@ final class KoeRecorder: ObservableObject {
         // 画面を離れていても送り終えられるように、少しだけ（約 30 秒）動き続ける時間をもらう
         let bg = BackgroundTaskBox()
         bg.id = UIApplication.shared.beginBackgroundTask(withName: "koe-upload") {
-            // すぐ返さないと iOS にアプリごと終了させられる
-            Task { @MainActor in
-                KoeRecorder.shared.log("バックグラウンドの時間切れ")
-                KoeRecorder.shared.notify(title: "koe: 時間切れ", body: "PC の処理が長いので待ちきれませんでした。結果は koe-desk の履歴にあります")
+            // メインスレッドで呼ばれる。すぐ返さないと iOS にアプリごと終了させられる
+            MainActor.assumeIsolated {
+                let r = KoeRecorder.shared
+                r.log("バックグラウンドの時間切れ")
+                r.notify(title: "koe: 時間切れ", body: "PC の処理が長いので待ちきれませんでした。結果は koe-desk の履歴にあります")
+                r.finishActivity("時間切れ")
                 bg.end()
             }
         }
+        let fromKeyboard = captureFromKeyboard
         Task {
-            await self.send(url)
+            await self.send(url, fromKeyboard: fromKeyboard)
             bg.end()
         }
     }
@@ -367,7 +388,7 @@ final class KoeRecorder: ObservableObject {
         activity = a
     }
 
-    private func send(_ url: URL) async {
+    private func send(_ url: URL, fromKeyboard: Bool) async {
         defer {
             try? FileManager.default.removeItem(at: url)
             uploads -= 1
@@ -380,21 +401,25 @@ final class KoeRecorder: ObservableObject {
             if text.isEmpty {
                 status = "声が聞き取れませんでした"
                 KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
+                KoeDarwin.post(KoeDarwin.failed)
             } else {
                 UIPasteboard.general.string = text
                 KoeKeys.defaults.set(text, forKey: KoeKeys.result)
                 KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.resultAt)
                 status = note.isEmpty ? "コピーしました" : "コピーしました（\(note)）"
+                // キーボードはこの合図でクリップボード（App Group があればそちら）から入力欄に入れる
+                KoeDarwin.post(KoeDarwin.result)
                 // キーボードから録った分は入力欄に入るので、通知は出さない（うるさいので）
-                if !inSession {
+                if !fromKeyboard {
                     notify(title: note.isEmpty ? "koe: コピーしました" : "koe: コピーしました（整形なし）", body: text)
                 }
             }
-            finishActivity(text.isEmpty ? status : "入力しました")
+            finishActivity(text.isEmpty ? status : (fromKeyboard ? "入力しました" : "コピーしました"))
         } catch {
             log("送信失敗: \(error.localizedDescription)")
             status = error.localizedDescription
             KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
+            KoeDarwin.post(KoeDarwin.failed)
             notify(title: "koe: 失敗しました", body: status)
             finishActivity("失敗しました")
         }
@@ -435,6 +460,11 @@ final class KoeRecorder: ObservableObject {
     // MARK: ライブアクティビティ（更新は待たない。OS 側が遅くても録音の操作を止めない）
 
     private func startActivity() throws {
+        // 前の送信の表示が残っていれば使い回す（上書きすると古い表示が消えずに残る）
+        if activity != nil {
+            updateActivity(phase: "standby", message: "待機中")
+            return
+        }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { throw KoeError.noActivity }
         let state = KoeAttributes.ContentState(phase: "standby", startedAt: startedAt, message: "待機中")
         do {
@@ -452,7 +482,9 @@ final class KoeRecorder: ObservableObject {
     }
 
     /// 1 回の録音が終わったとき: 待機中なら「待機中」の表示に戻し、そうでなければ数秒後に消す
-    private func finishActivity(_ message: String) {
+    /// 次の録音が始まっていれば、録音中の表示（停止ボタン）を残す
+    func finishActivity(_ message: String) {
+        if isRecording { return }
         if inSession {
             updateActivity(phase: "standby", message: message)
         } else if uploads <= 1 {  // ほかの送信が残っていれば、最後の送信が消す

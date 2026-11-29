@@ -42,7 +42,11 @@ struct KoeLiveActivity: Widget {
                         .monospacedDigit()
                         .frame(maxWidth: 44)
                 } else {
-                    Image(systemName: context.state.phase == "processing" ? "hourglass" : "checkmark")
+                    switch context.state.phase {
+                    case "processing": Image(systemName: "hourglass")
+                    case "done": Image(systemName: "checkmark")
+                    default: EmptyView()
+                    }
                 }
             } minimal: {
                 PhaseIcon(phase: context.state.phase)
