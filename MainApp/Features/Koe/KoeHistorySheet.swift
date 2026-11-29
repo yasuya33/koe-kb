@@ -50,14 +50,16 @@ struct KoeHistorySheet: View {
                             }
                             .listRowBackground(KoeTheme.surface)
                             .swipeActions(edge: .leading) {
-                                Button {
-                                    copy(e.text)
-                                } label: {
-                                    Label("コピー", systemImage: "doc.on.doc")
+                                if !e.text.isEmpty {
+                                    Button {
+                                        copy(e.text)
+                                    } label: {
+                                        Label("コピー", systemImage: "doc.on.doc")
+                                    }
+                                    .tint(KoeTheme.idle)
                                 }
-                                .tint(KoeTheme.idle)
                             }
-                            .swipeActions(edge: .trailing) {
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {  // 会議の議事録を指の勢いで消さない
                                 Button(role: .destructive) {
                                     history.delete(e.id)
                                 } label: {
@@ -65,13 +67,15 @@ struct KoeHistorySheet: View {
                                 }
                             }
                             .contextMenu {
-                                Button {
-                                    copy(e.text)
-                                } label: {
-                                    Label("コピー", systemImage: "doc.on.doc")
-                                }
-                                ShareLink(item: e.text, subject: Text(e.shareTitle)) {
-                                    Label("共有", systemImage: "square.and.arrow.up")
+                                if !e.text.isEmpty {
+                                    Button {
+                                        copy(e.text)
+                                    } label: {
+                                        Label("コピー", systemImage: "doc.on.doc")
+                                    }
+                                    ShareLink(item: e.text, subject: Text(e.shareTitle)) {
+                                        Label("共有", systemImage: "square.and.arrow.up")
+                                    }
                                 }
                                 Button(role: .destructive) {
                                     history.delete(e.id)
@@ -134,9 +138,9 @@ private struct KoeHistoryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(entry.text)
+            Text(entry.audio != nil ? "PC に送れなかった録音（タップして送り直す）" : entry.text)
                 .font(.body)
-                .foregroundStyle(KoeTheme.textPrimary)
+                .foregroundStyle(entry.audio != nil ? KoeTheme.recording : KoeTheme.textPrimary)
                 .lineLimit(2)
             Text(entry.meta)
                 .font(.caption)
@@ -152,7 +156,7 @@ private struct KoeEntryDetail: View {
     let id: UUID
     @ObservedObject private var history = KoeHistory.shared
     @State private var modes: [KoeSettings.Mode] = []
-    @State private var working: String?   // 形を変えている最中のモード名
+    @State private var working: String?   // PC に頼んでいる最中の案内（形を変える・送り直す）
     @State private var failure: String?
     @State private var copied = false
 
@@ -178,7 +182,7 @@ private struct KoeEntryDetail: View {
                         if let working {
                             HStack(spacing: 10) {
                                 ProgressView().tint(KoeTheme.processing)
-                                Text("PC で「\(working)」に整えています…（長い会議は数分かかります）")
+                                Text(working)
                                     .font(.footnote)
                                     .foregroundStyle(KoeTheme.textSecondary)
                             }
@@ -187,6 +191,12 @@ private struct KoeEntryDetail: View {
                             Text(failure)
                                 .font(.footnote)
                                 .foregroundStyle(KoeTheme.recording)
+                        }
+                        if e.audio != nil {
+                            Label("PC に送れなかった録音です。PC の koe-desk と Tailscale がオンになったら送り直してください。音声ファイルのまま共有（AirDrop など）もできます。",
+                                  systemImage: "exclamationmark.arrow.triangle.2.circlepath")
+                                .font(.footnote)
+                                .foregroundStyle(KoeTheme.textSecondary)
                         }
                         Text(e.text)
                             .font(.body)
@@ -197,7 +207,13 @@ private struct KoeEntryDetail: View {
                     }
                     .padding(20)
                 }
-                .safeAreaInset(edge: .bottom) { actionBar(e) }
+                .safeAreaInset(edge: .bottom) {
+                    if let name = e.audio {
+                        unsentBar(e, audio: KoeHistory.audioURL(name))
+                    } else {
+                        actionBar(e)
+                    }
+                }
                 .navigationTitle(e.date.formatted(.dateTime.month().day().hour().minute()))
             } else {
                 ContentUnavailableView("削除されました", systemImage: "trash")
@@ -255,9 +271,46 @@ private struct KoeEntryDetail: View {
         .background(.ultraThinMaterial)
     }
 
+    /// 送れなかった録音: 送り直すか、音声のまま共有する
+    private func unsentBar(_ e: KoeEntry, audio: URL) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                working = "PC に送り直しています…（長い録音は数分かかります）"
+                failure = nil
+                Task {
+                    do {
+                        try await KoeRecorder.shared.resend(e)
+                    } catch {
+                        failure = "まだ送れませんでした: \(error.localizedDescription)"
+                    }
+                    working = nil
+                }
+            } label: {
+                Label("送り直す", systemImage: "arrow.clockwise")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(KoeTheme.idle)
+            .foregroundStyle(.black)
+            .disabled(working != nil)
+            ShareLink(item: audio) {
+                Label("音声を共有", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(KoeTheme.textPrimary)
+        }
+        .font(.subheadline.weight(.semibold))
+        .controlSize(.large)
+        .buttonBorderShape(.capsule)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial)
+    }
+
     private func reformat(_ e: KoeEntry, _ m: KoeSettings.Mode) {
         guard let sid = e.serverID else { return }
-        working = m.name
+        working = "PC で「\(m.name)」に整えています…（長い会議は数分かかります）"
         failure = nil
         Task {
             do {

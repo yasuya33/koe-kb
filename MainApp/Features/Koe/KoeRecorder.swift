@@ -246,7 +246,7 @@ final class KoeRecorder: ObservableObject {
                     self.log("最長時間に達したので停止")
                     self.stop()
                 }
-                if tick % 4 == 0, self.persistent, !self.isRecording,
+                if tick % 4 == 0, self.persistent, !self.isRecording, self.uploads == 0,
                    Date().timeIntervalSince(self.lastUsed) > Double(KoeSettings.sessionMinutes) * 60 {
                     self.log("しばらく使わなかったので待機を終了")
                     self.endSession()
@@ -383,7 +383,7 @@ final class KoeRecorder: ObservableObject {
             KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
             postFailedIfLast()
             if !persistent, uploads == 0 { endSessionKeepingActivity() }
-            finishActivity(status)
+            if uploads == 0 { finishActivity(status) }  // 送信中なら、その結果が表示を片付ける
             return
         }
         uploads += 1
@@ -420,50 +420,66 @@ final class KoeRecorder: ObservableObject {
         activity = a
     }
 
-    /// 1 回だけ開いたマイクを、最後の結果が届いたところで閉じる
+    /// 1 回だけ開いたマイクを、最後の結果を片付けてから閉じる。
+    /// 表示の終了や通知を送り終えるまで少し待つ（閉じた時点で画面の外にいると iOS に止められうるため）
     private func closeOneShotIfDone() {
-        if !persistent, inSession, !isRecording, uploads <= 1 { endSessionKeepingActivity() }
+        guard !persistent, inSession, !isRecording, uploads <= 1 else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !persistent, inSession, !isRecording, uploads == 0 { endSession() }
+        }
     }
 
     private func send(_ url: URL, fromKeyboard: Bool, seconds: Double) async {
         defer {
             try? FileManager.default.removeItem(at: url)
             uploads -= 1
+            lastUsed = Date()  // 待機の自動オフは、結果が届いてから数え直す
         }
         do {
             log("PC へ送信")
             let r = try await upload(url, seconds: seconds)
             let (text, note) = (r.text, r.note)
-            closeOneShotIfDone()
             let hasMore = isRecording || uploads > 1  // キーボードが次の結果も待てるように
             log("PC から返事（\(text.count) 文字\(note.isEmpty ? "" : "、整形なし")）")
-            if !text.isEmpty {
-                KoeHistory.shared.add(text: text, mode: r.mode, seconds: seconds, serverID: r.serverID)
-            }
             if text.isEmpty {
                 status = "声が聞き取れませんでした"
                 postFailedIfLast()
             } else {
+                KoeHistory.shared.add(text: text, mode: r.mode, seconds: seconds, serverID: r.serverID)
                 UIPasteboard.general.string = text
-                KoeKeys.defaults.set(text, forKey: KoeKeys.result)
-                KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.resultAt)
                 status = note.isEmpty ? "コピーしました" : "コピーしました（\(note)）"
-                // キーボードはこの合図でクリップボード（App Group があればそちら）から入力欄に入れる
-                KoeDarwin.post(hasMore ? KoeDarwin.resultMore : KoeDarwin.result)
-                // キーボードから録った分は入力欄に入るので、通知は出さない（うるさいので）
-                if !fromKeyboard {
+                if fromKeyboard {
+                    // キーボードはこの合図でクリップボード（App Group があればそちら）から入力欄に入れる。
+                    // キーボード以外で録った分（会議など）は送らない: 結果を待っている入力欄に紛れ込まないように
+                    KoeKeys.defaults.set(text, forKey: KoeKeys.result)
+                    KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.resultAt)
+                    KoeDarwin.post(hasMore ? KoeDarwin.resultMore : KoeDarwin.result)
+                } else {
+                    // キーボードから録った分は入力欄に入るので、通知はキーボード以外だけ（うるさいので）
                     notify(title: note.isEmpty ? "koe: コピーしました" : "koe: コピーしました（整形なし）", body: text)
                 }
             }
             finishActivity(text.isEmpty ? status : (fromKeyboard ? "入力しました" : "コピーしました"))
         } catch {
-            closeOneShotIfDone()
             log("送信失敗: \(error.localizedDescription)")
             status = error.localizedDescription
+            // 録音は消さずに履歴に残す（PC につながったら送り直せる）。会議を丸ごと失わないように
+            let kept = KoeHistory.shared.keepUnsent(url, seconds: seconds)
             postFailedIfLast()
-            notify(title: "koe: 失敗しました", body: status)
-            finishActivity("失敗しました")
+            notify(title: "koe: 送れませんでした",
+                   body: kept ? "録音は履歴に残しました。PC につながったら送り直せます（\(status)）" : status)
+            finishActivity("送れませんでした")
         }
+        closeOneShotIfDone()
+    }
+
+    /// 送れなかった録音を、履歴の全文画面から送り直す
+    func resend(_ e: KoeEntry) async throws {
+        guard let name = e.audio else { return }
+        let r = try await upload(KoeHistory.audioURL(name), seconds: e.seconds)
+        KoeHistory.shared.resolve(e.id, text: r.text.isEmpty ? "（声が聞き取れませんでした）" : r.text,
+                                  mode: r.mode, serverID: r.serverID)
     }
 
     /// 固まりかけたときの後始末: 録音・待機・Dynamic Island の表示・フラグをまとめて片付ける
@@ -490,7 +506,8 @@ final class KoeRecorder: ObservableObject {
     private func upload(_ fileURL: URL, seconds: Double) async throws -> (text: String, note: String, mode: String, serverID: Int?) {
         guard let url = KoeSettings.transcribeURL() else { throw KoeError.noServer }
         // 返事を待つ時間は録音の長さに合わせる（1 時間の会議は文字起こしと議事録づくりで十数分かかることがある）
-        var req = URLRequest(url: url, timeoutInterval: 90 + seconds / 2)
+        // 下限 180 秒: PC が会議やファイルを処理中だと、短い音声も Whisper の順番待ちになる
+        var req = URLRequest(url: url, timeoutInterval: max(180, 90 + seconds / 2))
         req.httpMethod = "POST"
         req.setValue("audio/mp4", forHTTPHeaderField: "Content-Type")
         let (body, resp) = try await URLSession.shared.upload(for: req, fromFile: fileURL)
@@ -533,7 +550,7 @@ final class KoeRecorder: ObservableObject {
     /// 次の録音が始まっていれば、録音中の表示（停止ボタン）を残す
     func finishActivity(_ message: String) {
         if isRecording || uploads > 1 { return }  // ほかの送信が残っていれば、最後の送信が片付ける
-        if inSession {
+        if keyboardStandby {
             updateActivity(phase: "standby", message: message)
         } else {
             endActivity(message)

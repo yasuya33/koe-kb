@@ -214,33 +214,35 @@ struct KoeHomeView: View {
                     .foregroundStyle(KoeTheme.textTertiary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                ShareLink(item: e.text, subject: Text(e.shareTitle)) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(KoeTheme.idle)
-                        .frame(width: 30, height: 28)
-                        .background(KoeTheme.idle.opacity(0.12), in: Capsule())
-                }
-                .accessibilityLabel("共有")
-                Button {
-                    UIPasteboard.general.string = e.text
-                    copied = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.5))
-                        copied = false
+                if !e.text.isEmpty {
+                    ShareLink(item: e.text, subject: Text(e.shareTitle)) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(KoeTheme.idle)
+                            .frame(width: 30, height: 28)
+                            .background(KoeTheme.idle.opacity(0.12), in: Capsule())
                     }
-                } label: {
-                    Label(copied ? "コピー済み" : "コピー", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(copied ? KoeTheme.success : KoeTheme.idle)
-                        .contentTransition(.symbolEffect(.replace))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background((copied ? KoeTheme.success : KoeTheme.idle).opacity(0.12), in: Capsule())
+                    .accessibilityLabel("共有")
+                    Button {
+                        UIPasteboard.general.string = e.text
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copied = false
+                        }
+                    } label: {
+                        Label(copied ? "コピー済み" : "コピー", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(copied ? KoeTheme.success : KoeTheme.idle)
+                            .contentTransition(.symbolEffect(.replace))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background((copied ? KoeTheme.success : KoeTheme.idle).opacity(0.12), in: Capsule())
+                    }
+                    .sensoryFeedback(.success, trigger: copied) { _, now in now }
                 }
-                .sensoryFeedback(.success, trigger: copied) { _, now in now }
             }
-            Text(e.text)
+            Text(e.audio != nil ? "PC に送れなかった録音です。下の「履歴」から送り直せます" : e.text)
                 .font(.body)
                 .foregroundStyle(KoeTheme.textPrimary)
                 .lineLimit(expanded ? nil : 4)

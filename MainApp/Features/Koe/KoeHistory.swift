@@ -11,7 +11,8 @@ struct KoeEntry: Codable, Identifiable, Hashable, Sendable {
     var text: String
     var mode: String        // 整え方（koe-desk が返した名前。例:「整文（おまかせ）」）
     let seconds: Double     // 録音の長さ
-    let serverID: Int?      // koe-desk の履歴の番号（あとから形を変えるのに使う）
+    var serverID: Int?      // koe-desk の履歴の番号（あとから形を変えるのに使う）
+    var audio: String?      // PC に送れなかった録音のファイル名（送り直すと消える）
 
     /// 一覧の 2 行目:「14:03・議事録・32分」
     var meta: String {
@@ -45,10 +46,47 @@ final class KoeHistory: ObservableObject {
         }
     }
 
+    static func audioURL(_ name: String) -> URL {
+        URL.applicationSupportDirectory.appending(path: "koe-audio/\(name)")
+    }
+
     func add(text: String, mode: String, seconds: Double, serverID: Int?) {
-        items.insert(KoeEntry(id: UUID(), date: Date(), text: text, mode: mode, seconds: seconds, serverID: serverID), at: 0)
-        if items.count > Self.limit { items.removeLast(items.count - Self.limit) }
+        insert(KoeEntry(id: UUID(), date: Date(), text: text, mode: mode, seconds: seconds, serverID: serverID))
+    }
+
+    /// PC に送れなかった録音を残す（一時フォルダから移す）。残せたら true
+    func keepUnsent(_ file: URL, seconds: Double) -> Bool {
+        let name = "\(UUID().uuidString).m4a"
+        let dest = Self.audioURL(name)
+        do {
+            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: file, to: dest)
+        } catch {
+            return false
+        }
+        insert(KoeEntry(id: UUID(), date: Date(), text: "", mode: "未送信", seconds: seconds, serverID: nil, audio: name))
+        return true
+    }
+
+    /// 送り直せたとき: 本文を入れて、残しておいた録音を消す
+    func resolve(_ id: UUID, text: String, mode: String, serverID: Int?) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        removeAudio(items[i])
+        items[i].text = text
+        items[i].mode = mode
+        items[i].serverID = serverID
+        items[i].audio = nil
         save()
+    }
+
+    private func insert(_ e: KoeEntry) {
+        items.insert(e, at: 0)
+        while items.count > Self.limit { removeAudio(items.removeLast()) }
+        save()
+    }
+
+    private func removeAudio(_ e: KoeEntry) {
+        if let a = e.audio { try? FileManager.default.removeItem(at: Self.audioURL(a)) }
     }
 
     /// あとから形を変えたとき（koe-desk に原文が残っているので、「そのまま」を選べば元に戻せる）
@@ -60,6 +98,7 @@ final class KoeHistory: ObservableObject {
     }
 
     func delete(_ id: UUID) {
+        if let e = items.first(where: { $0.id == id }) { removeAudio(e) }
         items.removeAll { $0.id == id }
         save()
     }
