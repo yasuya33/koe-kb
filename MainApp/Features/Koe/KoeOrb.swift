@@ -10,6 +10,8 @@ struct KoeOrb: View {
     let level: () -> Float       // 録音中の音量（毎フレーム読む）
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var accent: Color { KoeTheme.accent(phase) }
     private var recording: Bool { phase == "recording" }
 
@@ -32,14 +34,16 @@ struct KoeOrb: View {
 
     var body: some View {
         Button(action: action) {
-            TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
+            // 何もしていないとき・視差効果を減らす設定のときは描き直さない（電池）
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || phase == "idle")) { tl in
                 let t = tl.date.timeIntervalSinceReferenceDate
                 let lv: CGFloat = recording ? CGFloat(level()) : 0
                 let breathe: Double = 0.5 + 0.5 * sin(t * 1.4)
                 let glowOpacity: Double = 0.22 + 0.10 * breathe + 0.35 * Double(lv)
                 let glowScale: CGFloat = 0.78 + 0.25 * lv
                 let coreScale: CGFloat = 1 + 0.04 * lv
-                let ringAngle = Angle.degrees(t * spinSpeed)
+                // 絶対時刻のままだと状態が変わった瞬間に角度が飛ぶので 0〜360 に収める
+                let ringAngle = Angle.degrees((t * spinSpeed).truncatingRemainder(dividingBy: 360))
                 ZStack {
                     // 背後の光
                     Circle()
@@ -57,6 +61,7 @@ struct KoeOrb: View {
                             lineWidth: 1.5
                         )
                         .padding(22)
+                        .transaction { $0.animation = nil }
                     // 中心
                     Circle()
                         .fill(.ultraThinMaterial)

@@ -24,7 +24,8 @@ struct KoeHomeView: View {
                 VStack(spacing: 0) {
                     header
                     modeChips.padding(.top, 18)
-                    Spacer(minLength: 16)
+                    // ボタンの上は固定の余白: 結果カードが出ても、押す位置が動かない
+                    Color.clear.frame(height: max(16, geo.size.height * 0.06))
                     KoeOrb(phase: rec.phase, level: { rec.audioLevel }) {
                         Task { await rec.toggle() }
                     }
@@ -75,7 +76,8 @@ struct KoeHomeView: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("koe")
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
+                    .font(.largeTitle.weight(.semibold))
+                    .fontDesign(.rounded)
                     .foregroundStyle(KoeTheme.textPrimary)
                 Text("話して、整えて、入力する")
                     .font(.caption)
@@ -103,6 +105,7 @@ struct KoeHomeView: View {
             HStack(spacing: 6) {
                 Image(systemName: "sparkles").font(.caption)
                 Text(KoeSettings.modeName).font(.subheadline.weight(.medium))
+                Text("一覧は PC と接続したときに出ます").font(.caption2).foregroundStyle(KoeTheme.textTertiary)
             }
             .foregroundStyle(KoeTheme.textSecondary)
             .padding(.horizontal, 14)
@@ -142,7 +145,8 @@ struct KoeHomeView: View {
             switch rec.phase {
             case "recording":
                 Text(rec.startedAt, style: .timer)
-                    .font(.system(size: 30, weight: .light, design: .rounded))
+                    .font(.largeTitle.weight(.light))
+                    .fontDesign(.rounded)
                     .monospacedDigit()
                     .foregroundStyle(KoeTheme.textPrimary)
                 Text("タップで停止して文字起こし")
@@ -150,21 +154,23 @@ struct KoeHomeView: View {
                     .foregroundStyle(KoeTheme.textSecondary)
             case "processing":
                 Text("文字起こし中")
-                    .font(.system(size: 22, weight: .medium, design: .rounded))
+                    .font(.title2.weight(.medium))
+                    .fontDesign(.rounded)
                     .foregroundStyle(KoeTheme.textPrimary)
                 Text("そのまま次を録ることもできます")
                     .font(.footnote)
                     .foregroundStyle(KoeTheme.textSecondary)
             default:
                 Text(configured ? "タップして話す" : "送り先が未設定です")
-                    .font(.system(size: 22, weight: .medium, design: .rounded))
+                    .font(.title2.weight(.medium))
+                    .fontDesign(.rounded)
                     .foregroundStyle(KoeTheme.textPrimary)
                 if configured, !rec.status.isEmpty, rec.status != "待機中" {
                     Text(rec.status)
                         .font(.footnote)
                         .foregroundStyle(KoeTheme.textSecondary)
                         .multilineTextAlignment(.center)
-                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -233,10 +239,10 @@ struct KoeHomeView: View {
 
     private var standbyCard: some View {
         HStack(spacing: 14) {
-            KoeIconTile(symbol: "keyboard", color: KoeTheme.idle, lit: rec.inSession)
+            KoeIconTile(symbol: "keyboard", color: KoeTheme.idle, lit: rec.keyboardStandby)
             VStack(alignment: .leading, spacing: 2) {
                 Text("キーボード待機").font(.headline).foregroundStyle(KoeTheme.textPrimary)
-                Text(rec.inSession ? "キーボードのマイクを押すだけで録音"
+                Text(rec.keyboardStandby ? "キーボードのマイクを押すだけで録音"
                                    : "オンにすると画面を切り替えずに録音（\(KoeSettings.sessionMinutes) 分で自動オフ）")
                     .font(.footnote)
                     .foregroundStyle(KoeTheme.textSecondary)
@@ -244,7 +250,7 @@ struct KoeHomeView: View {
             }
             Spacer(minLength: 8)
             Toggle("キーボード待機", isOn: Binding(
-                get: { rec.inSession },
+                get: { rec.keyboardStandby },
                 set: { on in
                     if on {
                         Task {
@@ -269,7 +275,11 @@ struct KoeHomeView: View {
 
     private func loadModes() async {
         modes = await KoeSettings.fetchModes()
-        if !modes.contains(where: { $0.id == mode }), let first = modes.first { mode = first.id }
+        // PC 側でいまのモードが消えていたら先頭に切り替えて保存する（画面と送信のモードをそろえる）
+        if !modes.contains(where: { $0.id == mode }), let first = modes.first {
+            mode = first.id
+            KoeSettings.setMode(id: first.id, name: first.name)
+        }
     }
 }
 

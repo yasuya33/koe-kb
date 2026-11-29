@@ -35,9 +35,10 @@ final class KoeTapWriter: @unchecked Sendable {
     private var file: AVAudioFile?
     private var frames: AVAudioFramePosition = 0
     private var rate: Double = 16000
-    private var _level: Float = 0  // 録音中の音量（0〜1）。画面の波形に使う
+    private let levelLock = NSLock()  // 画面が 30Hz で読むので、書き込み（AAC 変換）のロックとは分ける
+    private var _level: Float = 0     // 音量（0〜1）。画面の波形に使う（画面は録音中だけ読む）
 
-    var level: Float { lock.withLock { _level } }
+    var level: Float { levelLock.withLock { _level } }
 
     func begin(_ f: AVAudioFile) {
         lock.withLock { file = f; frames = 0; rate = f.processingFormat.sampleRate }
@@ -49,21 +50,20 @@ final class KoeTapWriter: @unchecked Sendable {
             let secs = Double(frames) / rate
             file = nil  // 解放でファイルが確定する
             frames = 0
-            _level = 0
             return secs
         }
     }
 
     func write(_ buf: AVAudioPCMBuffer) {
+        if let ch = buf.floatChannelData?[0], buf.frameLength > 0 {
+            var rms: Float = 0
+            vDSP_rmsqv(ch, 1, &rms, vDSP_Length(buf.frameLength))
+            // -50dB〜0dB を 0〜1 に。少しなめらかにする
+            let norm = max(0, min(1, (20 * log10(max(rms, 1e-6)) + 50) / 50))
+            levelLock.withLock { _level = _level * 0.4 + norm * 0.6 }
+        }
         lock.withLock {
             guard let file else { return }
-            if let ch = buf.floatChannelData?[0], buf.frameLength > 0 {
-                var rms: Float = 0
-                vDSP_rmsqv(ch, 1, &rms, vDSP_Length(buf.frameLength))
-                // -50dB〜0dB を 0〜1 に。少しなめらかにする
-                let norm = max(0, min(1, (20 * log10(max(rms, 1e-6)) + 50) / 50))
-                _level = _level * 0.4 + norm * 0.6
-            }
             do {
                 try file.write(from: buf)
                 frames += AVAudioFramePosition(buf.frameLength)
@@ -107,14 +107,16 @@ final class KoeRecorder: ObservableObject {
     @Published var lastText = ""
     @Published var logs: [String] = []
     var isBusy: Bool { uploads > 0 }
+    /// キーボード待機がオンか（中央のボタンで 1 回録るためにマイクを開いているだけのときは false）
+    var keyboardStandby: Bool { inSession && persistent }
     /// 画面の状態: idle / standby / recording / processing（ライブアクティビティの phase と同じ名前）
-    var phase: String { isRecording ? "recording" : isBusy ? "processing" : inSession ? "standby" : "idle" }
+    var phase: String { isRecording ? "recording" : isBusy ? "processing" : keyboardStandby ? "standby" : "idle" }
     /// 録音中の音量（0〜1）。毎フレーム読む
     var audioLevel: Float { writer.level }
 
     private let engine = AVAudioEngine()
     private let writer = KoeTapWriter()
-    private var persistent = false      // 待機を続けるか（false なら 1 回録ったら閉じる: 背面タップ・アプリ内のボタン）
+    @Published private(set) var persistent = false  // 待機を続けるか（false なら 1 回録ったら閉じる: 背面タップ・アプリ内のボタン）
     private var activity: Activity<KoeAttributes>?
     @Published private(set) var startedAt = Date()
     private var lastUsed = Date()

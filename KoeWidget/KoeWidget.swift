@@ -49,7 +49,7 @@ struct KoeLiveActivity: Widget {
                         .foregroundStyle(accent)
                         .frame(maxWidth: 44)
                 case "processing":
-                    ProgressView().tint(accent)
+                    Image(systemName: "hourglass").foregroundStyle(accent)
                 case "done":
                     Image(systemName: "checkmark").foregroundStyle(accent)
                 default:

@@ -12,7 +12,7 @@ enum KoeTheme {
     static let stroke = Color.white.opacity(0.10)
     static let textPrimary = Color.white
     static let textSecondary = Color.white.opacity(0.62)
-    static let textTertiary = Color.white.opacity(0.38)
+    static let textTertiary = Color.white.opacity(0.52)
 
     static let idle = Color(red: 0.36, green: 0.90, blue: 1.00)        // シアン: 待機・準備完了
     static let recording = Color(red: 1.00, green: 0.30, blue: 0.48)   // マゼンタ寄りの赤: 録音中

@@ -26,7 +26,7 @@ struct KoeSettingsSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(KoeTheme.background.ignoresSafeArea())
-            .navigationTitle("設定")
+            .navigationTitle("koe の設定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -34,7 +34,7 @@ struct KoeSettingsSheet: View {
                 }
             }
         }
-        .environment(\.colorScheme, .dark)
+        .preferredColorScheme(.dark)  // シートの中だけ暗くする（ナビバー・キーボード・ダイアログも）
         .presentationBackground(KoeTheme.background)
         .presentationDragIndicator(.visible)
     }

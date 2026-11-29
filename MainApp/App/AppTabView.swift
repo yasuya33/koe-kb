@@ -31,6 +31,8 @@ struct AppTabView: View {
                 }
                 .tag(AppRouter.Tab.settings)
         }
+        // 「声」タブは暗い背景なので、開いている間だけ暗い配色にする（ほかのタブは端末の設定どおり）
+        .preferredColorScheme(router.selectedTab == .koe ? .dark : nil)
     }
 }
 
