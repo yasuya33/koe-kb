@@ -60,7 +60,10 @@ struct KoeHomeView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: rec.isRecording) { _, now in !now }
         .sheet(isPresented: $showSettings, onDismiss: {
             configured = KoeSettings.isConfigured
-            Task { await loadModes() }
+            Task {
+                await loadModes()
+                await rec.resumeStandbyIfWanted()  // 送り先を設定した直後にも待機を始める（キーボードのマイクで画面を切り替えずに済むように）
+            }
         }) {
             KoeSettingsSheet()
         }
@@ -189,7 +192,7 @@ struct KoeHomeView: View {
         .contentTransition(.opacity)
     }
 
-    // MARK: 下: 結果・最初の設定・キーボード待機
+    // MARK: 下: 結果・最初の設定
 
     private var setupCard: some View {
         Button {

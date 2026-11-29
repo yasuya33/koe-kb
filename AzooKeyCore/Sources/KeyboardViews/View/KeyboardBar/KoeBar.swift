@@ -86,13 +86,9 @@ public enum KoeKeyboardStore {
 
     /// 本体から履歴・モード一覧・いまのモードを取り直して手元に残す。本体が動いていなければ false（前に取った分を使う）
     @MainActor @discardableResult public static func refresh() async -> Bool {
-        guard let d = await fetch("/shared"), var s = try? JSONDecoder().decode(Shared.self, from: d) else { return false }
-        // キーボードが入れたのに本体の履歴にまだ無い分だけ残す（同じ文は本体の分を使う。
-        // キーボードは入れた時刻で覚えるので本体の時刻より少し後になり、時刻だけで比べると二重になっていた）
-        let newest = s.history.map(\.date).max() ?? .distantPast
-        let known = Set(s.history.map(\.text))
-        let mine = (cached()?.history ?? []).filter { $0.date > newest && !known.contains($0.text) }
-        s.history = Array((mine + s.history).prefix(30))
+        guard let d = await fetch("/shared"), let s = try? JSONDecoder().decode(Shared.self, from: d) else { return false }
+        // 本体の履歴だけを使う（本体は結果をキーボードへ渡す前に履歴へ入れている。キーボードが覚えた分と合わせると、
+        // 入れた時刻のずれや「形を変える」で同じ文が二重になっていた）。キーボードが覚えた分は本体が動いていないときの予備
         save(s)
         let defaults = UserDefaults.standard
         // 選んだモードが本体に届いた、または後から本体で別のモードが選ばれた

@@ -37,7 +37,7 @@ struct AppTabView: View {
             KoeHostReturn.shared.start()  // キーボードから開かれたときに、元のアプリへ戻れるように
             KoeLocalServer.shared.start()  // キーボードが結果・履歴・モードを取りに来る窓口
         }
-        // 「キーボードから直接録音」がオンなら、アプリを開いたときに待機を始め直す（iOS に止められていた場合など）
+        // アプリを開いたときにキーボード用の待機を始め直す（iOS に止められていた場合など）
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 Task { await KoeRecorder.shared.resumeStandbyIfWanted() }

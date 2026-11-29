@@ -5,7 +5,7 @@
 //  キーボード拡張は iOS の決まりでマイクを使えないので、録音は本体が行う。
 //  毎回本体の画面に飛ばないように「待機セッション」を持つ: キーボードのマイクで一度本体を開くと、
 //  本体はバックグラウンドでマイクを開いたまま待機し、以後キーボードのマイクは Darwin 通知で
-//  本体に「録音 / 停止」を伝えるだけになる（画面は切り替わらない）。一定時間使わなければ待機を終える。
+//  本体に「録音 / 停止」を伝えるだけになる（画面は切り替わらない）。待機は自動では終えない（アプリを開くと始め直す）。
 //
 
 import Accelerate
@@ -124,7 +124,6 @@ final class KoeRecorder: ObservableObject {
     @Published private(set) var persistent = false  // 待機を続けるか（false なら 1 回録ったら閉じる: 背面タップ・アプリ内のボタン）
     private var activity: Activity<KoeAttributes>?
     @Published private(set) var startedAt = Date()
-    private var lastUsed = Date()
     private var fileURL: URL?
     private var loop: Task<Void, Never>?
     private var starting = false
@@ -235,7 +234,7 @@ final class KoeRecorder: ObservableObject {
 
     // MARK: 待機セッション
 
-    /// 「声」タブの「待機を始める」
+    /// キーボード用の待機を始める（アプリを開いたとき・送り先を設定したとき）
     func startSessionForKeyboard() async throws {
         persistent = true
         do {
@@ -278,7 +277,6 @@ final class KoeRecorder: ObservableObject {
             throw error
         }
         inSession = true
-        lastUsed = Date()
         log(persistent ? "待機を開始" : "マイクを開いた")
         loop = Task { [weak self] in
             var lastAlive = Date.distantPast
@@ -404,7 +402,6 @@ final class KoeRecorder: ObservableObject {
         isRecording = true
         captureFromKeyboard = fromKeyboard
         startedAt = Date()
-        lastUsed = Date()
         status = "録音中…"
         KoeKeys.defaults.set(true, forKey: KoeKeys.recording)
         updateActivity(phase: "recording", message: "録音中")
@@ -422,7 +419,6 @@ final class KoeRecorder: ObservableObject {
         let secs = writer.end()
         fileURL = nil
         isRecording = false
-        lastUsed = Date()
         KoeKeys.defaults.set(false, forKey: KoeKeys.recording)
         log(String(format: "録音を止めた（%.1f 秒）", secs))
         // 1 回だけ開いたマイクは、結果が届くまで開けておく（開いている間は画面を離れても iOS に止められず、長い会議の結果も待てる）
@@ -483,7 +479,6 @@ final class KoeRecorder: ObservableObject {
         defer {
             try? FileManager.default.removeItem(at: url)
             uploads -= 1
-            lastUsed = Date()  // 待機の自動オフは、結果が届いてから数え直す
         }
         do {
             log("PC へ送信")
