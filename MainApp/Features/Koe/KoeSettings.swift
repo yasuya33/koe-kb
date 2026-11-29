@@ -46,6 +46,33 @@ enum KoeSettings {
         return c?.url
     }
 
+    /// 録音を始めたことを PC に知らせ、整形 AI を先に読み込ませる（待たない。失敗しても録音には関係ない）
+    static func warm() {
+        guard mode != "raw", let base = server, let k = key, var c = URLComponents(string: base + "/warm") else { return }
+        c.queryItems = [.init(name: "k", value: k)]
+        guard let url = c.url else { return }
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.httpMethod = "POST"
+        Task { [req] in _ = try? await URLSession.shared.data(for: req) }
+    }
+
+    /// 履歴の原文（koe-desk に残っている）を別のモードで書き直す。議事録にするなど（Tailscale 経由のときだけ）
+    static func reformat(id: Int, mode: String) async throws -> (text: String, mode: String) {
+        guard let base = server, let k = key, let url = URL(string: base + "/app/api/reformat") else { throw KoeError.noServer }
+        var req = URLRequest(url: url, timeoutInterval: 900)  // 長い会議の議事録は数分かかる
+        req.httpMethod = "POST"
+        req.setValue(k, forHTTPHeaderField: "X-Koe-Key")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        struct Body: Encodable { let id: Int; let mode: String }
+        struct Reply: Decodable { let text: String; let mode: String }
+        req.httpBody = try JSONEncoder().encode(Body(id: id, mode: mode))
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw KoeError.server(code) }
+        let r = try JSONDecoder().decode(Reply.self, from: data)
+        return (r.text, r.mode)
+    }
+
     struct Mode: Decodable, Hashable, Identifiable, Sendable {
         let id: String
         let name: String

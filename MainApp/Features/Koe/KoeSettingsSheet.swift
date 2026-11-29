@@ -119,6 +119,8 @@ struct KoeSettingsSheet: View {
         Section("使い方") {
             KoeGuideRow(symbol: "keyboard", title: "キーボードから",
                         text: "タブバーのマイクで録音、もう一度で停止すると入力欄に入ります。待機がオフのときだけ koe-kb が開くので、左上の「◀」で戻ってから話してください。")
+            KoeGuideRow(symbol: "person.2", title: "会議の議事録",
+                        text: "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。止めると PC が議事録にまとめます。そのまま録っておき、あとで履歴の「形を変える」から議事録にもできます。共有は履歴から。")
             KoeGuideRow(symbol: "hand.tap", title: "背面タップ",
                         text: "設定 → アクセシビリティ → タッチ → 背面タップ →「koe で録音 / 停止」。結果はクリップボードと通知に届きます。")
             KoeGuideRow(symbol: "capsule.portrait", title: "Dynamic Island",

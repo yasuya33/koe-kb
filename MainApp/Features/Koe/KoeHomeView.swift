@@ -1,7 +1,7 @@
 //
 //  KoeHomeView.swift
-//  koe: 「声」タブ。目線は 上（いまの状態）→ 中央（録音ボタン）→ 下（結果・キーボード待機）の順に流れる。
-//  よく触るもの（録音ボタン・結果のコピー・待機のスイッチ）は親指が届く中央〜下に、
+//  koe: 「声」タブ。目線は 上（いまの状態）→ 中央（録音ボタン）→ 下（最新の結果・履歴・キーボード待機）の順に流れる。
+//  よく触るもの（録音ボタン・結果のコピーと共有・履歴・待機のスイッチ）は親指が届く中央〜下に、
 //  ときどきしか触らない設定（送り先・診断）は右上のボタンからシートに逃がしている
 //
 
@@ -11,10 +11,12 @@ import UserNotifications
 
 struct KoeHomeView: View {
     @ObservedObject private var rec = KoeRecorder.shared
+    @ObservedObject private var history = KoeHistory.shared
     @State private var configured = KoeSettings.isConfigured
     @State private var modes: [KoeSettings.Mode] = []
     @State private var mode = KoeSettings.mode
     @State private var showSettings = false
+    @State private var showHistory = false
     @State private var copied = false
     @State private var expanded = false
 
@@ -36,8 +38,8 @@ struct KoeHomeView: View {
                     VStack(spacing: 12) {
                         if !configured {
                             setupCard
-                        } else if !rec.lastText.isEmpty {
-                            resultCard
+                        } else if let latest = history.items.first {
+                            latestCard(latest)
                         }
                         standbyCard
                     }
@@ -55,7 +57,8 @@ struct KoeHomeView: View {
         .toolbarBackground(.visible, for: .tabBar)
         .toolbarColorScheme(.dark, for: .tabBar)
         .animation(.spring(duration: 0.45), value: rec.phase)
-        .animation(.spring(duration: 0.45), value: rec.lastText)
+        .animation(.spring(duration: 0.45), value: history.items.first)
+        .onChange(of: history.items.first?.id) { expanded = false }
         .sensoryFeedback(.impact(weight: .heavy), trigger: rec.isRecording) { _, now in now }
         .sensoryFeedback(.impact(weight: .light), trigger: rec.isRecording) { _, now in !now }
         .sheet(isPresented: $showSettings, onDismiss: {
@@ -63,6 +66,9 @@ struct KoeHomeView: View {
             Task { await loadModes() }
         }) {
             KoeSettingsSheet()
+        }
+        .sheet(isPresented: $showHistory) {
+            KoeHistorySheet()
         }
         .task {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
@@ -199,15 +205,25 @@ struct KoeHomeView: View {
         .buttonStyle(.plain)
     }
 
-    private var resultCard: some View {
+    /// 最新の結果。コピーと共有はその場で、過去の分は下の「履歴」から
+    private func latestCard(_ e: KoeEntry) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("最新の結果", systemImage: "text.quote")
+            HStack(spacing: 8) {
+                Text(e.meta)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(KoeTheme.textTertiary)
-                Spacer()
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                ShareLink(item: e.text, subject: Text(e.shareTitle)) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(KoeTheme.idle)
+                        .frame(width: 30, height: 28)
+                        .background(KoeTheme.idle.opacity(0.12), in: Capsule())
+                }
+                .accessibilityLabel("共有")
                 Button {
-                    UIPasteboard.general.string = rec.lastText
+                    UIPasteboard.general.string = e.text
                     copied = true
                     Task {
                         try? await Task.sleep(for: .seconds(1.5))
@@ -224,13 +240,30 @@ struct KoeHomeView: View {
                 }
                 .sensoryFeedback(.success, trigger: copied) { _, now in now }
             }
-            Text(rec.lastText)
+            Text(e.text)
                 .font(.body)
                 .foregroundStyle(KoeTheme.textPrimary)
                 .lineLimit(expanded ? nil : 4)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onTapGesture { expanded.toggle() }
+            Divider().overlay(KoeTheme.stroke)
+            Button {
+                showHistory = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "clock.arrow.circlepath")
+                    Text("履歴")
+                    Text("\(history.items.count) 件").foregroundStyle(KoeTheme.textTertiary)
+                    Spacer()
+                    Text("検索・コピー・共有").font(.caption).foregroundStyle(KoeTheme.textTertiary)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(KoeTheme.textTertiary)
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(KoeTheme.textPrimary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .padding(16)
         .koeGlass()
