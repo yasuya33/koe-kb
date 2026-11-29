@@ -14,6 +14,12 @@ public enum SharedStore {
     @MainActor public static let userDefaults = UserDefaults(suiteName: Self.appGroupKey)!
     public static let bundleName = "com.yasuya.koekb.keyboard"
     public static let appGroupKey = "group.com.yasuya.koekb"
+    /// App Group の共有フォルダ。無料署名で App Group が付かないと nil になり、起動時に落ちていた
+    /// shortcut: 代用フォルダでは本体とキーボードで設定・カスタムタブが共有されない。App Group が付く署名にしたら不要
+    public static var containerURL: URL {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupKey)
+            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
 
     private static var appVersionString: String? {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
