@@ -1,14 +1,15 @@
 //
 //  KoeBar.swift
-//  koe: 何も入力していないときの上の段。標準キーボードの上に「音声入力・ペースト・履歴」が並ぶだけの見た目にする
+//  KoeStyle: 何も入力していないときの上の段（superwhisper と同じ並び）。
+//  左にモード選択、その隣に履歴・ペースト、右端に録音ボタン（録音中は声の大きさの波と停止、文字起こし中は進行表示）
 //
 
 import Foundation
 import SwiftUI
 import UIKit
 
-/// koe の文字起こしの履歴（キーボードから読む分）
-public enum KoeKeyboardHistory {
+/// 本体アプリと共有する中身（履歴・モード一覧・いまのモード）と、キーボードで選んだモード
+public enum KoeKeyboardStore {
     public struct Item: Codable, Sendable, Equatable {
         public let text: String
         public let date: Date
@@ -19,138 +20,297 @@ public enum KoeKeyboardHistory {
         }
     }
 
-    /// 本体アプリが最近の履歴を置く名前付きペーストボード（同じ開発者のアプリ同士で読める。App Group が無い署名でも届く）。
-    /// 本体の MainApp/Features/Koe/KoeHistory.swift と同じ名前
-    static let pasteboardName = "com.yasuya.koekb.history"
-    private static let localKey = "koe.keyboardHistory"
+    public struct Mode: Codable, Sendable, Equatable, Identifiable {
+        public let id: String
+        public let name: String
 
-    /// 本体の履歴。読めなければ、このキーボードが入力欄に入れた分
-    @MainActor public static func load() -> [Item] {
-        if let s = UIPasteboard(name: UIPasteboard.Name(pasteboardName), create: false)?.string,
-           let items = try? JSONDecoder().decode([Item].self, from: Data(s.utf8)) {
-            // 名前付きペーストボードは koe が終了すると消えるので、読めた一覧を手元にも残しておく（空なら本体で消された）
-            if let data = try? JSONEncoder().encode(items) { UserDefaults.standard.set(data, forKey: localKey) }
-            return items
+        public init(id: String, name: String) {
+            self.id = id
+            self.name = name
         }
-        return local()
+    }
+
+    struct Shared: Codable {
+        var history: [Item]
+        var modes: [Mode]
+        var mode: String?
+    }
+
+    /// 本体 → キーボード: 名前付きペーストボード（同じ開発者のアプリ同士で読める。App Group が無い署名でも届く）。
+    /// 本体の MainApp/Features/Koe/KoeHistory.swift と同じ名前・形
+    static let sharedPasteboard = "com.yasuya.koekb.history"
+    /// キーボード → 本体: 選んだモードの ID と、その合図（Darwin 通知）。本体の KoeShared/KoeShared.swift と同じ名前
+    static let modePasteboard = "com.yasuya.koekb.kbmode"
+    static let modeChanged = "com.yasuya.koekb.mode"
+    private static let cacheKey = "koe.keyboardShared"
+    private static let chosenKey = "koe.keyboardMode"
+
+    /// 本体が置いた中身。名前付きペーストボードは本体が終了すると消えるので、読めた分を手元にも残しておく
+    @MainActor static func shared() -> Shared {
+        if let s = UIPasteboard(name: UIPasteboard.Name(sharedPasteboard), create: false)?.string,
+           let v = try? JSONDecoder().decode(Shared.self, from: Data(s.utf8)) {
+            save(v)
+            if UserDefaults.standard.string(forKey: chosenKey) == v.mode {
+                UserDefaults.standard.removeObject(forKey: chosenKey)  // 選んだモードが本体に届いた
+            }
+            return v
+        }
+        return cached() ?? Shared(history: [], modes: [], mode: nil)
+    }
+
+    /// いまのモード（キーボードで選んだものが本体に届くまではそちらを出す）
+    @MainActor public static func currentMode() -> Mode {
+        let s = shared()
+        let id = UserDefaults.standard.string(forKey: chosenKey) ?? s.mode ?? "auto"
+        return s.modes.first { $0.id == id } ?? Mode(id: id, name: id == "auto" ? "おまかせ" : id)
+    }
+
+    @MainActor static func choose(_ m: Mode) {
+        UserDefaults.standard.set(m.id, forKey: chosenKey)
+        sendMode(m.id)
+    }
+
+    /// 選んだモードを本体に渡す（待機中ならすぐ反映される。録音を始めるときにも渡し直す）
+    @MainActor public static func sendMode(_ id: String) {
+        UIPasteboard(name: UIPasteboard.Name(modePasteboard), create: true)?.string = id
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(modeChanged as CFString), nil, nil, true)
     }
 
     /// koe の結果を入力欄に入れたときに覚えておく（本体の履歴が読めないときの予備）
     public static func remember(_ text: String) {
-        let items = [Item(text: text, date: Date())] + local().prefix(29)
-        if let data = try? JSONEncoder().encode(items) {
-            UserDefaults.standard.set(data, forKey: localKey)
-        }
+        var s = cached() ?? Shared(history: [], modes: [], mode: nil)
+        s.history = [Item(text: text, date: Date())] + s.history.prefix(29)
+        save(s)
     }
 
-    private static func local() -> [Item] {
-        guard let data = UserDefaults.standard.data(forKey: localKey) else { return [] }
-        return (try? JSONDecoder().decode([Item].self, from: data)) ?? []
+    private static func cached() -> Shared? {
+        guard let data = UserDefaults.standard.data(forKey: cacheKey) else { return nil }
+        return try? JSONDecoder().decode(Shared.self, from: data)
     }
+
+    private static func save(_ s: Shared) {
+        if let data = try? JSONEncoder().encode(s) {
+            UserDefaults.standard.set(data, forKey: cacheKey)
+        }
+    }
+}
+
+/// 上の段から開く一覧
+public enum KoePanel: Equatable {
+    case history([KoeKeyboardStore.Item])
+    case modes([KoeKeyboardStore.Mode], selected: String)
 }
 
 @MainActor
 struct KoeBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
-    @Environment(\.userActionManager) private var action
-    @EnvironmentObject private var variableStates: VariableStates
-    let buttonHeight: CGFloat
-    let undoAction: VariableStates.UndoAction?
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Button {
-                KeyboardFeedback<Extension>.click()
-                // KeyboardViewController.openApp が受け取り、koe が待機中なら画面を切り替えずに録音 / 停止する
-                action.registerAction(.openApp("azooKey://koe/record"), variableStates: variableStates)
-            } label: {
-                if variableStates.koeRecording {
-                    Label("停止", systemImage: "stop.fill").foregroundStyle(.red)
-                } else if variableStates.koeWaiting {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
-                        Text("文字起こし中")
-                    }
-                } else {
-                    Label("音声入力", systemImage: "mic")
-                }
-            }
-            .buttonStyle(ResultButtonStyle<Extension>(height: buttonHeight))
-            .accessibilityLabel(variableStates.koeRecording ? "録音を止める" : "koe で音声入力")
-            Spacer(minLength: 0)
-            if let undoAction {
-                Button("取り消す", systemImage: "arrow.uturn.backward") {
-                    KeyboardFeedback<Extension>.click()
-                    action.registerAction(undoAction.action, variableStates: variableStates)
-                }
-                .buttonStyle(ResultButtonStyle<Extension>(height: buttonHeight))
-            }
-            Button("ペースト", systemImage: "doc.on.clipboard") {
-                KeyboardFeedback<Extension>.click()
-                action.registerAction(.paste, variableStates: variableStates)
-            }
-            .buttonStyle(ResultButtonStyle<Extension>(height: buttonHeight))
-            Button("履歴", systemImage: "clock.arrow.circlepath") {
-                KeyboardFeedback<Extension>.click()
-                variableStates.koeHistory = KoeKeyboardHistory.load()
-            }
-            .buttonStyle(ResultButtonStyle<Extension>(height: buttonHeight))
-        }
-        .labelStyle(.titleAndIcon)
-        .padding(.horizontal, 4)
-    }
-}
-
-/// 上の段の「履歴」で開く一覧。タップで入力欄に入れて閉じる
-@MainActor
-struct KoeHistoryPanel<Extension: ApplicationSpecificKeyboardViewExtension>: View {
     @Environment(Extension.Theme.self) private var theme
     @Environment(\.userActionManager) private var action
     @EnvironmentObject private var variableStates: VariableStates
-    let items: [KoeKeyboardHistory.Item]
+    let undoAction: VariableStates.UndoAction?
+
+    /// 録音ボタンの色（アプリのアイコンと同じ系統の青）
+    static var brand: Color { Color(red: 0.33, green: 0.48, blue: 0.98) }
+
+    private var textColor: Color { theme.resultTextColor.color }
+    private var mode: KoeKeyboardStore.Mode { variableStates.koeMode ?? .init(id: "auto", name: "おまかせ") }
+    /// ボタンの高さ（段の高さに合わせる）
+    private var h: CGFloat {
+        min(38, Design.keyboardBarHeight(interfaceHeight: variableStates.interfaceSize.height,
+                                         context: variableStates.layoutContext) * 0.8)
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            modePill
+            iconButton("clock.arrow.circlepath", "履歴") {
+                variableStates.koePanel = .history(KoeKeyboardStore.shared().history)
+            }
+            iconButton("doc.on.clipboard", "ペースト") {
+                action.registerAction(.paste, variableStates: variableStates)
+            }
+            if let undoAction {
+                iconButton("arrow.uturn.backward", "取り消す") {
+                    action.registerAction(undoAction.action, variableStates: variableStates)
+                }
+            }
+            Spacer(minLength: 4)
+            recordControl
+        }
+        .foregroundStyle(textColor)
+        .padding(.horizontal, 8)
+        .animation(.spring(duration: 0.3), value: variableStates.koeRecording)
+        .animation(.spring(duration: 0.3), value: variableStates.koeWaiting)
+    }
+
+    /// 左: いまのモード。タップで一覧
+    private var modePill: some View {
+        Button {
+            KeyboardFeedback<Extension>.click()
+            let s = KoeKeyboardStore.shared()
+            variableStates.koePanel = .modes(s.modes.isEmpty ? [mode] : s.modes, selected: mode.id)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "wand.and.stars")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(mode.name)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .opacity(0.55)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: h)
+            .background(Capsule().fill(textColor.opacity(0.09)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("モード: \(mode.name)")
+    }
+
+    private func iconButton(_ symbol: String, _ label: String, run: @escaping () -> Void) -> some View {
+        Button {
+            KeyboardFeedback<Extension>.click()
+            run()
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: h, height: h)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    /// 右端: 録音 / 停止。録音中は声の大きさの波、文字起こし中は進行表示
+    private var recordControl: some View {
+        Button {
+            KeyboardFeedback<Extension>.click()
+            // KeyboardViewController.openApp が受け取り、KoeStyle が待機中なら画面を切り替えずに録音 / 停止する。
+            // 待機が切れていれば KoeStyle が開く（URL のモードで録音を始める）
+            action.registerAction(.openApp("azooKey://koe/record?mode=\(mode.id)"), variableStates: variableStates)
+        } label: {
+            Group {
+                if variableStates.koeRecording {
+                    HStack(spacing: 8) {
+                        KoeLevelBars(levels: variableStates.koeLevels)
+                            .frame(width: 66, height: h * 0.55)
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: h - 8, height: h - 8)
+                            .background(Circle().fill(Color.red))
+                    }
+                    .padding(.leading, 12)
+                    .padding(.trailing, 4)
+                    .frame(height: h)
+                    .background(Capsule().fill(Color.red.opacity(0.14)))
+                } else if variableStates.koeWaiting {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("文字起こし中").font(.footnote.weight(.medium))
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: h)
+                    .background(Capsule().fill(textColor.opacity(0.09)))
+                } else {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: h, height: h)
+                        .background(Circle().fill(Self.brand))
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(variableStates.koeRecording ? "録音を止める" : "KoeStyle で音声入力")
+    }
+}
+
+/// 録音中の声の大きさ（新しいものが右）
+private struct KoeLevelBars: View {
+    let levels: [Double]
+    private static let count = 12
+
+    var body: some View {
+        let padded = Array(repeating: 0.0, count: max(0, Self.count - levels.count)) + levels.suffix(Self.count)
+        GeometryReader { geo in
+            HStack(alignment: .center, spacing: 2) {
+                ForEach(Array(padded.enumerated()), id: \.offset) { _, v in
+                    Capsule()
+                        .fill(Color.red)
+                        .frame(height: max(3, geo.size.height * (0.15 + 0.85 * v)))
+                }
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .animation(.linear(duration: 0.1), value: levels)
+    }
+}
+
+/// 上の段の「履歴」「モード」で開く一覧
+@MainActor
+struct KoePanelView<Extension: ApplicationSpecificKeyboardViewExtension>: View {
+    @Environment(Extension.Theme.self) private var theme
+    @Environment(\.userActionManager) private var action
+    @EnvironmentObject private var variableStates: VariableStates
+    let panel: KoePanel
+    @State private var copied: Int?
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("koe の履歴").font(.headline)
+                Text(title).font(.headline)
                 Spacer()
                 Button("閉じる") {
-                    variableStates.koeHistory = nil
+                    variableStates.koePanel = nil
                 }
                 .font(.body.weight(.semibold))
             }
             .padding(.horizontal, 16)
             .frame(height: 44)
-            if items.isEmpty {
-                Text("まだありません。koe で文字起こしすると、ここからタップで入力できます")
-                    .font(.footnote)
-                    .multilineTextAlignment(.center)
-                    .opacity(0.6)
-                    .padding(24)
-                    .frame(maxHeight: .infinity)
-            } else {
+            switch panel {
+            case let .history(items):
+                if items.isEmpty {
+                    note("まだありません。KoeStyle で文字起こしすると、ここからタップで入力できます")
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                                historyRow(i, item)
+                                Divider().padding(.leading, 16)
+                            }
+                        }
+                    }
+                }
+            case let .modes(modes, selected):
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                        ForEach(modes) { m in
                             Button {
                                 KeyboardFeedback<Extension>.click()
-                                action.registerAction(.input(item.text, simplyInsert: true), variableStates: variableStates)
-                                variableStates.koeHistory = nil
+                                KoeKeyboardStore.choose(m)
+                                variableStates.koeMode = m
+                                variableStates.koePanel = nil
                             } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(item.text)
-                                        .lineLimit(2)
-                                        .multilineTextAlignment(.leading)
-                                    Text(item.date, format: .relative(presentation: .named))
-                                        .font(.caption2)
-                                        .opacity(0.55)
+                                HStack {
+                                    Text(m.name)
+                                    Spacer()
+                                    if m.id == selected {
+                                        Image(systemName: "checkmark").font(.body.weight(.semibold))
+                                    }
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16)
-                                .padding(.vertical, 9)
+                                .frame(height: 44)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             Divider().padding(.leading, 16)
+                        }
+                        if modes.count <= 1 {
+                            note("モードの一覧は、KoeStyle アプリを PC とつながった状態で一度開くと出ます")
                         }
                     }
                 }
@@ -158,5 +318,62 @@ struct KoeHistoryPanel<Extension: ApplicationSpecificKeyboardViewExtension>: Vie
         }
         .foregroundStyle(theme.resultTextColor.color)
         .frame(height: variableStates.interfaceSize.height)
+    }
+
+    private var title: String {
+        switch panel {
+        case .history: "履歴（タップで入力）"
+        case .modes: "モード"
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .multilineTextAlignment(.center)
+            .opacity(0.6)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// タップで入力欄に入れて閉じる。右のボタンでコピーだけもできる
+    private func historyRow(_ i: Int, _ item: KoeKeyboardStore.Item) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                KeyboardFeedback<Extension>.click()
+                action.registerAction(.input(item.text, simplyInsert: true), variableStates: variableStates)
+                variableStates.koePanel = nil
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.text)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(item.date, format: .relative(presentation: .named))
+                        .font(.caption2)
+                        .opacity(0.55)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 9)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button {
+                UIPasteboard.general.string = item.text
+                copied = i
+                Task {
+                    try? await Task.sleep(for: .seconds(1.2))
+                    if copied == i { copied = nil }
+                }
+            } label: {
+                Image(systemName: copied == i ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("コピー")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
     }
 }

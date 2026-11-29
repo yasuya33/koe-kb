@@ -53,6 +53,10 @@ extension KeyboardViewController {
         }
         let alive = max(koeLastAlive, koeDefaults.double(forKey: KoeKeyboardKeys.sessionAlive))
         guard now - alive < 2.5 else { return false }
+        // 録音を始めるときにも、上の段で選んだモードを本体に渡し直す（URL の mode=）
+        if let m = URLComponents(string: scheme)?.queryItems?.first(where: { $0.name == "mode" })?.value, !m.isEmpty {
+            KoeKeyboardStore.sendMode(m)
+        }
         let wasRecording = koeAppRecording
         koeAppRecording.toggle()  // 次の生存の合図で本当の状態に戻る
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
@@ -65,7 +69,8 @@ extension KeyboardViewController {
     func koeStartWatching() {
         koeCurrent = self
         Self.koeObserveDarwin()
-        Self.variableStates.koeHistory = nil  // 開いたままキーボードを閉じた履歴パネルは閉じておく
+        Self.variableStates.koePanel = nil  // 開いたままキーボードを閉じた一覧は閉じておく
+        Self.variableStates.koeMode = KoeKeyboardStore.currentMode()
         koeWatchTask?.cancel()
         // App Group が付く署名のときの経路（キーボードを開き直したときに、閉じていた間に届いた結果も入れる）
         koeWatchTask = Task { @MainActor [weak self] in
@@ -87,6 +92,7 @@ extension KeyboardViewController {
         let vs = Self.variableStates
         if vs.koeRecording != recording { vs.koeRecording = recording }
         if vs.koeWaiting != waiting { vs.koeWaiting = waiting }
+        if !recording, !vs.koeLevels.isEmpty { vs.koeLevels = [] }
     }
 
     func koeStopWatching() {
@@ -100,6 +106,16 @@ extension KeyboardViewController {
         guard !koeObserving else { return }
         koeObserving = true
         let center = CFNotificationCenterGetDarwinNotifyCenter()
+        // 録音中の声の大きさ。中身を運べないので、0〜7 の段階を通知の名前の最後の数字で受け取る
+        for n in 0..<8 {
+            CFNotificationCenterAddObserver(center, nil, { _, _, name, _, _ in
+                guard let raw = name?.rawValue as String?, let n = Int(raw.suffix(1)) else { return }
+                Task { @MainActor in
+                    let vs = KeyboardViewController.variableStates
+                    vs.koeLevels = Array((vs.koeLevels + [Double(n) / 7]).suffix(16))
+                }
+            }, "com.yasuya.koekb.level.\(n)" as CFString, nil, .deliverImmediately)
+        }
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             Task { @MainActor in koeLastAlive = Date().timeIntervalSince1970; koeAppRecording = false }
         }, KoeKeyboardDarwin.aliveIdle as CFString, nil, .deliverImmediately)
@@ -133,7 +149,7 @@ extension KeyboardViewController {
 
     /// 入れて、待ちを終える（more なら、いま入れた分より後の結果を待ち続ける）
     private func koeInsert(_ text: String, more: Bool) {
-        KoeKeyboardHistory.remember(text)
+        KoeKeyboardStore.remember(text)
         koeDefaults.set(more ? Date().timeIntervalSince1970 : 0, forKey: KoeKeyboardKeys.pendingSince)
         koePasteboardCount = UIPasteboard.general.changeCount
         Self.action.registerAction(.input(text, simplyInsert: true), variableStates: Self.variableStates)

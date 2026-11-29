@@ -101,7 +101,7 @@ private struct StateLabel: View {
         case "standby": return "キーボードのマイクで録音"
         case "recording": return "録音中・\(modeName)"
         case "processing": return "文字起こし中・\(modeName)"
-        default: return "koe・\(modeName)"
+        default: return "KoeStyle・\(modeName)"
         }
     }
 

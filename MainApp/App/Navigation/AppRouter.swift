@@ -23,7 +23,12 @@ final class AppRouter: ObservableObject {
             // 以後キーボードのマイクは本体を開かずに録音 / 停止を伝える
             if host == "koe", lastPathComponent == "record" {
                 selectedTab = .koe
-                Task { await KoeRecorder.shared.toggleFromKeyboard() }
+                // キーボードの上の段で選んだモード（mode=）で録る
+                let mode = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "mode" }?.value
+                Task { @MainActor in
+                    if let mode { KoeRecorder.shared.setModeFromKeyboard(mode) }
+                    await KoeRecorder.shared.toggleFromKeyboard()
+                }
                 return
             }
             if host == "settings", lastPathComponent == "zenzai" {

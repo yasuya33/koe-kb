@@ -68,6 +68,7 @@ struct KoeHomeView: View {
         .sheet(isPresented: $showHistory) {
             KoeHistorySheet()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .koeModeChanged)) { _ in mode = KoeSettings.mode }
         .task {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             await loadModes()
@@ -78,8 +79,13 @@ struct KoeHomeView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
+            Image("KoeStyleMark")
+                .resizable()
+                .frame(width: 40, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text("koe")
+                Text("KoeStyle")
                     .font(.largeTitle.weight(.semibold))
                     .fontDesign(.rounded)
                     .foregroundStyle(KoeTheme.textPrimary)
@@ -124,6 +130,7 @@ struct KoeHomeView: View {
                         Button {
                             mode = m.id
                             KoeSettings.setMode(id: m.id, name: m.name)
+                            KoeHistory.shared.shareWithKeyboard()
                         } label: {
                             Text(m.name)
                                 .font(.subheadline.weight(selected ? .semibold : .regular))
@@ -275,8 +282,8 @@ struct KoeHomeView: View {
             KoeIconTile(symbol: "keyboard", color: KoeTheme.idle, lit: rec.keyboardStandby)
             VStack(alignment: .leading, spacing: 2) {
                 Text("キーボードから直接録音").font(.headline).foregroundStyle(KoeTheme.textPrimary)
-                Text(rec.keyboardStandby ? "キーボードのマイクを押すと、koe に切り替わらずにその場で録音します"
-                                   : "オンにすると、キーボードのマイクを押しても koe に切り替わりません")
+                Text(rec.keyboardStandby ? "キーボードのマイクを押すと、KoeStyle に切り替わらずにその場で録音します"
+                                   : "オンにすると、キーボードのマイクを押しても KoeStyle に切り替わりません")
                     .font(.footnote)
                     .foregroundStyle(KoeTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -309,6 +316,7 @@ struct KoeHomeView: View {
 
     private func loadModes() async {
         modes = await KoeSettings.fetchModes()
+        defer { KoeHistory.shared.shareWithKeyboard() }  // キーボードのモード選択に一覧を渡す
         // PC 側でいまのモードが消えていたら先頭に切り替えて保存する（画面と送信のモードをそろえる）
         if !modes.contains(where: { $0.id == mode }), let first = modes.first {
             mode = first.id

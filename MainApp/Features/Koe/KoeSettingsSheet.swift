@@ -28,7 +28,7 @@ struct KoeSettingsSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(KoeTheme.background.ignoresSafeArea())
-            .navigationTitle("koe の設定")
+            .navigationTitle("KoeStyle の設定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -129,7 +129,7 @@ struct KoeSettingsSheet: View {
         } header: {
             Text("キーボードから直接録音")
         } footer: {
-            Text("iOS ではキーボードがマイクを使えないため、koe がマイクを開いて待っている間だけ、キーボードのマイクで画面を切り替えずに録音できます。待っている間は画面上部にオレンジの点が出て、電池を少し使います。iPhone の再起動後、koe を上にスワイプして終了した後、電話や他のアプリがマイクを使った後は、待機が切れるので 1 回目は koe が開きます（koe を開けば待機がまた始まります）。")
+            Text("iOS ではキーボードがマイクを使えないため、KoeStyle がマイクを開いて待っている間だけ、キーボードのマイクで画面を切り替えずに録音できます。待っている間は画面上部にオレンジの点が出て、電池を少し使います。iPhone の再起動後、KoeStyle を上にスワイプして終了した後、電話や他のアプリがマイクを使った後は、待機が切れるので 1 回目は KoeStyle が開きます（KoeStyle を開けば待機がまた始まります）。")
         }
     }
 
@@ -138,15 +138,15 @@ struct KoeSettingsSheet: View {
     private var guideSection: some View {
         Section("使い方") {
             KoeGuideRow(symbol: "keyboard", title: "キーボードから",
-                        text: "上の段の「音声入力」で録音、もう一度で停止すると入力欄に入ります。待機が切れているときは koe が開くので、左上の「◀」で戻ってから話してください。「履歴」から過去の文字起こしをタップで入力できます。")
+                        text: "上の段の右端の録音ボタンで録音、もう一度で停止すると入力欄に入ります。左の「モード」で整え方を選べます。待機が切れているときは KoeStyle が開くので、左上の「◀」で戻ってから話してください。「履歴」から過去の文字起こしをタップで入力できます。")
             KoeGuideRow(symbol: "person.2", title: "会議の議事録",
                         text: "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。止めると PC が議事録にまとめます。そのまま録っておき、あとで履歴の「形を変える」から議事録にもできます。共有は履歴から。")
             KoeGuideRow(symbol: "hand.tap", title: "背面タップ",
-                        text: "設定 → アクセシビリティ → タッチ → 背面タップ →「koe で録音 / 停止」。結果はクリップボードと通知に届きます。")
+                        text: "設定 → アクセシビリティ → タッチ → 背面タップ →「KoeStyle で録音 / 停止」。結果はクリップボードと通知に届きます。")
             KoeGuideRow(symbol: "capsule.portrait", title: "Dynamic Island",
                         text: "長押しで停止・待機の終了ができます。ロック画面にも同じボタンが出ます。")
             KoeGuideRow(symbol: "lock.open", title: "フルアクセス",
-                        text: "設定 → 一般 → キーボード → koe-kb で「フルアクセスを許可」をオン。結果をクリップボードから入力欄に入れるのに使います。")
+                        text: "設定 → 一般 → キーボード → KoeStyle で「フルアクセスを許可」をオン。結果をクリップボードから入力欄に入れるのに使います。")
         }
     }
 

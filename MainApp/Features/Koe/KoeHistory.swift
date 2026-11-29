@@ -48,12 +48,17 @@ final class KoeHistory: ObservableObject {
         shareWithKeyboard()
     }
 
-    /// キーボードの「履歴」用に、最近の分を名前付きペーストボードに置く（同じ開発者のアプリ同士で読める。App Group が無い署名でも届く）。
-    /// 名前と形は AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/KoeBar.swift の KoeKeyboardHistory と同じ
-    private func shareWithKeyboard() {
-        struct Shared: Encodable { let text: String; let date: Date }
-        let recent = items.filter { !$0.text.isEmpty }.prefix(30).map { Shared(text: $0.text, date: $0.date) }
-        guard let data = try? JSONEncoder().encode(Array(recent)) else { return }
+    /// キーボードの上の段（履歴・モード選択）用に、最近の履歴・モード一覧・いまのモードを名前付きペーストボードに置く
+    /// （同じ開発者のアプリ同士で読める。App Group が無い署名でも届く）。
+    /// 名前と形は AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/KoeBar.swift の KoeKeyboardStore と同じ
+    func shareWithKeyboard() {
+        struct Item: Encodable { let text: String; let date: Date }
+        struct Mode: Encodable { let id: String; let name: String }
+        struct Shared: Encodable { let history: [Item]; let modes: [Mode]; let mode: String }
+        let shared = Shared(history: items.filter { !$0.text.isEmpty }.prefix(30).map { Item(text: $0.text, date: $0.date) },
+                            modes: KoeSettings.cachedModes.map { Mode(id: $0.id, name: $0.name) },
+                            mode: KoeSettings.mode)
+        guard let data = try? JSONEncoder().encode(shared) else { return }
         UIPasteboard(name: UIPasteboard.Name("com.yasuya.koekb.history"), create: true)?.string = String(decoding: data, as: UTF8.self)
     }
 

@@ -101,7 +101,14 @@ enum KoeSettings {
         return (r.text, r.mode)
     }
 
-    struct Mode: Decodable, Hashable, Identifiable, Sendable {
+    /// 最後に koe-desk から取れたモード一覧（キーボードのモード選択に渡す）
+    static var cachedModes: [Mode] {
+        guard let d = KoeKeys.defaults.data(forKey: KoeKeys.modes),
+              let m = try? JSONDecoder().decode([Mode].self, from: d) else { return [] }
+        return m
+    }
+
+    struct Mode: Codable, Hashable, Identifiable, Sendable {
         let id: String
         let name: String
     }
@@ -115,6 +122,7 @@ enum KoeSettings {
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let st = try? JSONDecoder().decode(State.self, from: data) else { return [] }
+        if let d = try? JSONEncoder().encode(st.modes) { KoeKeys.defaults.set(d, forKey: KoeKeys.modes) }
         return st.modes
     }
 }
@@ -122,7 +130,7 @@ enum KoeSettings {
 /// 背面タップ・アクションボタン・ショートカットから。1 回目で録音開始、2 回目で停止して送信。
 /// AudioRecordingIntent なので、アプリを開かずにバックグラウンドで録音を始められる（ライブアクティビティが必須）
 struct KoeToggleRecordingIntent: AudioRecordingIntent {
-    static let title: LocalizedStringResource = "koe で録音 / 停止"
+    static let title: LocalizedStringResource = "KoeStyle で録音 / 停止"
     static let description = IntentDescription("1 回目で録音を始め、もう一度で止めて PC で文字起こしし、結果をクリップボードに入れます。")
 
     init() {}

@@ -23,6 +23,7 @@ enum KoeKeys {
     static let key = "koe.key"
     static let mode = "koe.mode"
     static let modeName = "koe.modeName"
+    static let modes = "koe.modes"                   // 最後に koe-desk から取れたモード一覧（キーボードに渡す）
 
     nonisolated(unsafe) static let defaults: UserDefaults = UserDefaults(suiteName: appGroup) ?? .standard
 
@@ -41,6 +42,10 @@ enum KoeDarwin {
     static let result = "com.yasuya.koekb.result"                // 本体 → キーボード: 結果をクリップボードに入れた
     static let resultMore = "com.yasuya.koekb.result.more"       // 同上。ただし次の録音・送信が続いているので、入れた後も待ち続ける
     static let failed = "com.yasuya.koekb.failed"                // 本体 → キーボード: 失敗（入力しない）
+    static let mode = "com.yasuya.koekb.mode"                    // キーボード → 本体: モードを選んだ（ID は名前付きペーストボード kbmode）
+
+    /// 本体 → キーボード: 録音中の声の大きさ（0〜7。中身を運べないので名前で段階を伝える。0.1 秒ごと）
+    static func level(_ n: Int) -> String { "com.yasuya.koekb.level.\(n)" }
 
     static func post(_ name: String) {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),

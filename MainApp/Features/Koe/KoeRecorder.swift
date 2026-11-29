@@ -20,10 +20,10 @@ enum KoeError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noMic: return "マイクが許可されていません（設定 → koe-kb → マイク）"
+        case .noMic: return "マイクが許可されていません（設定 → KoeStyle → マイク）"
         case .recordFailed: return "録音を始められませんでした"
-        case .noActivity: return "ライブアクティビティを出せないので録音できません（設定 → koe-kb → ライブアクティビティをオン）"
-        case .noServer: return "送り先が未設定です（koe-kb の「声」タブで URL を貼ってください）"
+        case .noActivity: return "ライブアクティビティを出せないので録音できません（設定 → KoeStyle → ライブアクティビティをオン）"
+        case .noServer: return "送り先が未設定です（KoeStyle の「声」タブで URL を貼ってください）"
         case .server(let code): return "PC の処理に失敗しました（\(code)）。koe-desk が起動しているか、Tailscale がオンか確認してください"
         }
     }
@@ -97,6 +97,11 @@ final class BackgroundTaskBox: @unchecked Sendable {
     }
 }
 
+extension Notification.Name {
+    /// キーボードでモードが変わった（「声」タブのモードの表示を合わせる）
+    static let koeModeChanged = Notification.Name("koeModeChanged")
+}
+
 @MainActor
 final class KoeRecorder: ObservableObject {
     static let shared = KoeRecorder()
@@ -139,6 +144,10 @@ final class KoeRecorder: ObservableObject {
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
             Task { @MainActor in KoeRecorder.shared.keyboardToggled() }
         }, KoeDarwin.toggle as CFString, nil, .deliverImmediately)
+        // キーボードの上の段でモードを選んだ
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            Task { @MainActor in KoeRecorder.shared.applyKeyboardMode() }
+        }, KoeDarwin.mode as CFString, nil, .deliverImmediately)
         let nc = NotificationCenter.default
         nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
             let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
@@ -179,7 +188,24 @@ final class KoeRecorder: ObservableObject {
             try await start(keepSession: keepSession, fromKeyboard: fromKeyboard)
         } catch {
             // 背面タップから始めたときは画面が無いので、通知で知らせる
-            notify(title: "koe: 録音できませんでした", body: error.localizedDescription)
+            notify(title: "KoeStyle: 録音できませんでした", body: error.localizedDescription)
+        }
+    }
+
+    /// キーボードで選んだモードにする（「声」タブのモードも変わる）
+    func setModeFromKeyboard(_ id: String) {
+        guard !id.isEmpty, id != KoeSettings.mode else { return }
+        let name = KoeSettings.cachedModes.first { $0.id == id }?.name ?? id
+        KoeSettings.setMode(id: id, name: name)
+        KoeHistory.shared.shareWithKeyboard()
+        NotificationCenter.default.post(name: .koeModeChanged, object: nil)
+        log("キーボードでモードを「\(name)」に")
+    }
+
+    /// キーボードが名前付きペーストボードに置いたモードを読む
+    func applyKeyboardMode() {
+        if let id = UIPasteboard(name: UIPasteboard.Name("com.yasuya.koekb.kbmode"), create: false)?.string {
+            setModeFromKeyboard(id)
         }
     }
 
@@ -199,6 +225,7 @@ final class KoeRecorder: ObservableObject {
     /// キーボードのマイク（待機中だけ届く Darwin 通知）
     func keyboardToggled() {
         guard inSession else { return }
+        applyKeyboardMode()
         log("キーボードから録音 / 停止")
         Task { await toggle(keepSession: true, fromKeyboard: true) }
     }
@@ -254,21 +281,26 @@ final class KoeRecorder: ObservableObject {
             while !Task.isCancelled {
                 guard let self else { return }
                 // 生存の合図。キーボードはこれが 2 秒以内に届いていれば本体を開かない
-                if tick % 2 == 0 { KoeDarwin.post(self.isRecording ? KoeDarwin.aliveRecording : KoeDarwin.aliveIdle) }
-                if tick % 4 == 0 { KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.sessionAlive) }
+                if tick % 5 == 0 { KoeDarwin.post(self.isRecording ? KoeDarwin.aliveRecording : KoeDarwin.aliveIdle) }
+                // App Group がある署名のときだけ（無料署名ではキーボードから読めないので書かない）
+                if tick % 10 == 0, KoeKeys.groupAvailable {
+                    KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.sessionAlive)
+                }
+                // キーボードの上の段に、録音中の声の大きさを出す
+                if self.isRecording { KoeDarwin.post(KoeDarwin.level(min(7, Int(self.audioLevel * 8)))) }
                 tick += 1
                 // 止め忘れ（経路の変化で録音が切り替わったときなど）で録り続けないように
                 if self.isRecording, Date().timeIntervalSince(self.startedAt) > self.maxSeconds {
                     self.log("最長時間に達したので停止")
                     self.stop()
                 }
-                if tick % 4 == 0, self.persistent, !self.isRecording, self.uploads == 0, KoeSettings.sessionMinutes > 0,
+                if tick % 10 == 0, self.persistent, !self.isRecording, self.uploads == 0, KoeSettings.sessionMinutes > 0,
                    Date().timeIntervalSince(self.lastUsed) > Double(KoeSettings.sessionMinutes) * 60 {
                     self.log("しばらく使わなかったので待機を終了")
                     self.endSession()
                     return
                 }
-                try? await Task.sleep(for: .milliseconds(250))
+                try? await Task.sleep(for: .milliseconds(100))
             }
         }
     }
@@ -416,7 +448,7 @@ final class KoeRecorder: ObservableObject {
                     return
                 }
                 r.log("バックグラウンドの時間切れ")
-                r.notify(title: "koe: 時間切れ", body: "PC の処理が長いので待ちきれませんでした。結果は koe-desk の履歴にあります")
+                r.notify(title: "KoeStyle: 時間切れ", body: "PC の処理が長いので待ちきれませんでした。結果は koe-desk の履歴にあります")
                 r.finishActivity("時間切れ")
                 bg.end()
             }
@@ -475,7 +507,7 @@ final class KoeRecorder: ObservableObject {
                     KoeDarwin.post(hasMore ? KoeDarwin.resultMore : KoeDarwin.result)
                 } else {
                     // キーボードから録った分は入力欄に入るので、通知はキーボード以外だけ（うるさいので）
-                    notify(title: note.isEmpty ? "koe: コピーしました" : "koe: コピーしました（整形なし）", body: text)
+                    notify(title: note.isEmpty ? "KoeStyle: コピーしました" : "KoeStyle: コピーしました（整形なし）", body: text)
                 }
             }
             finishActivity(text.isEmpty ? status : (fromKeyboard ? "入力しました" : "コピーしました"))
@@ -485,7 +517,7 @@ final class KoeRecorder: ObservableObject {
             // 録音は消さずに履歴に残す（PC につながったら送り直せる）。会議を丸ごと失わないように
             let kept = KoeHistory.shared.keepUnsent(url, seconds: seconds)
             postFailedIfLast()
-            notify(title: "koe: 送れませんでした",
+            notify(title: "KoeStyle: 送れませんでした",
                    body: kept ? "録音は履歴に残しました。PC につながったら送り直せます（\(status)）" : status)
             finishActivity("送れませんでした")
         }

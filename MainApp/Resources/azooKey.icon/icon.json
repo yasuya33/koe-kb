@@ -1,50 +1,42 @@
 {
-  "fill" : {
-    "linear-gradient" : [
-      "extended-gray:1.00000,1.00000",
-      "extended-gray:0.90000,1.00000"
+  "fill": {
+    "linear-gradient": [
+      "extended-srgb:0.20000,0.69804,1.00000,1.00000",
+      "extended-srgb:0.40000,0.30196,0.94902,1.00000"
     ]
   },
-  "groups" : [
+  "groups": [
     {
-      "layers" : [
+      "layers": [
         {
-          "blend-mode" : "normal",
-          "fill-specializations" : [
+          "blend-mode": "normal",
+          "fill-specializations": [
             {
-              "appearance" : "dark",
-              "value" : "automatic"
+              "appearance": "dark",
+              "value": "automatic"
             }
           ],
-          "glass" : true,
-          "hidden" : false,
-          "image-name-specializations" : [
+          "glass": true,
+          "hidden": false,
+          "image-name-specializations": [
             {
-              "value" : "azooKey-light.png"
-            },
-            {
-              "appearance" : "dark",
-              "value" : "azooKey-dark.png"
-            },
-            {
-              "appearance" : "tinted",
-              "value" : "azooKey-tinted.png"
+              "value": "koestyle-glyph.png"
             }
           ],
-          "name" : "icon"
+          "name": "koestyle"
         }
       ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
       },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.5
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
       }
     }
   ],
-  "supported-platforms" : {
-    "squares" : "shared"
+  "supported-platforms": {
+    "squares": "shared"
   }
 }
