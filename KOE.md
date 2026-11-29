@@ -14,5 +14,10 @@
 | `.github/workflows/build-ipa.yml` | GitHub Actions（macos-15・Xcode 26.3）で署名なしビルド → App Group の entitlements を付けて ad-hoc 署名 → `koe-kb.ipa` |
 
 - 名前・バンドル ID・App Group は koe 用（`com.yasuya.koekb`、`group.com.yasuya.koekb`）に変えた。無料 Apple ID では使えない Associated Domains（azooKey のカスタムキー共有用リンク）は外した。
-- 入れ方は koe-ios の INSTALL.md と同じ（Sideloadly ＋ 無料 Apple ID、7 日ごとに入れ直し）。本体・キーボード・ウィジェットで 3 本ぶん使うので、ほかのサイドロードアプリ（前の koe など）は消しておく。
 - 本家との差分を小さく保つため、azooKey 側のファイルの変更は最小限（タブバーの既定、キーボードのライフサイクルに 3 行、`action` と `variableStates` の private 外し、表示名・ID・entitlements）。
+
+## 入れ方（iPhone）
+1. GitHub Actions の「build-ipa」の最新の成功した実行から `koe-kb.ipa` を取る（`gh run download -n koe-kb-ipa -R yasuya33/koe-kb`、または実行ページの Artifacts）。
+2. 前の koe などほかのサイドロードアプリを消す。無料 Apple ID は 3 本までで、本体・キーボード・ウィジェットで 3 本ぶん使う。
+3. Sideloadly で無料 Apple ID を使って入れる（Sideloadly に Apple ID を入れて ipa を流す → iPhone の設定でデベロッパモードを有効化し、VPN とデバイス管理でプロファイルを信頼）。設定 → 一般 → キーボードで koe-kb を追加し、フルアクセスを許可する。
+4. 7 日で切れるので、そのたびに 3 を繰り返す。artifact は 14 日で消えるので ipa は手元に保存しておく。消えていたら Actions の「Run workflow」で作り直す。
