@@ -52,10 +52,8 @@ struct KoeHomeView: View {
             .scrollIndicators(.hidden)
         }
         .background(KoeBackdrop(phase: rec.phase))
-        .environment(\.colorScheme, .dark)
         .toolbarBackground(KoeTheme.background, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
-        .toolbarColorScheme(.dark, for: .tabBar)
         .animation(.spring(duration: 0.45), value: rec.phase)
         .animation(.spring(duration: 0.45), value: history.items.first)
         .onChange(of: history.items.first?.id) { expanded = false }
@@ -155,7 +153,7 @@ struct KoeHomeView: View {
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .foregroundStyle(KoeTheme.textPrimary)
-                Text("タップで停止して文字起こし")
+                Text(rec.recordingFromKeyboard ? "左上の「◀」で元のアプリに戻って話せます" : "タップで停止して文字起こし")
                     .font(.footnote)
                     .foregroundStyle(KoeTheme.textSecondary)
             case "processing":
@@ -276,17 +274,18 @@ struct KoeHomeView: View {
         HStack(spacing: 14) {
             KoeIconTile(symbol: "keyboard", color: KoeTheme.idle, lit: rec.keyboardStandby)
             VStack(alignment: .leading, spacing: 2) {
-                Text("キーボード待機").font(.headline).foregroundStyle(KoeTheme.textPrimary)
-                Text(rec.keyboardStandby ? "キーボードのマイクを押すだけで録音"
-                                   : "オンにすると画面を切り替えずに録音（\(KoeSettings.sessionMinutes) 分で自動オフ）")
+                Text("キーボードから直接録音").font(.headline).foregroundStyle(KoeTheme.textPrimary)
+                Text(rec.keyboardStandby ? "キーボードのマイクを押すと、koe に切り替わらずにその場で録音します"
+                                   : "オンにすると、キーボードのマイクを押しても koe に切り替わりません")
                     .font(.footnote)
                     .foregroundStyle(KoeTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Toggle("キーボード待機", isOn: Binding(
+            Toggle("キーボードから直接録音", isOn: Binding(
                 get: { rec.keyboardStandby },
                 set: { on in
+                    KoeSettings.standbyWanted = on
                     if on {
                         Task {
                             do {
@@ -361,12 +360,12 @@ struct KoeIconTile: View {
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(lit ? color : KoeTheme.textTertiary)
             .frame(width: 42, height: 42)
-            .background((lit ? color : Color.white).opacity(lit ? 0.14 : 0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background((lit ? color : KoeTheme.textPrimary).opacity(lit ? 0.14 : 0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .shadow(color: lit ? color.opacity(0.45) : .clear, radius: 10)
     }
 }
 
-/// 背景: ほぼ黒に、状態の色の光をひとつ。細かい点の格子で奥行きを出す
+/// 背景: 状態の色の光をひとつ。細かい点の格子で奥行きを出す
 struct KoeBackdrop: View {
     let phase: String
 
@@ -382,7 +381,7 @@ struct KoeBackdrop: View {
                     var x: CGFloat = step / 2
                     while x < size.width {
                         ctx.fill(Path(ellipseIn: CGRect(x: x - 0.7, y: y - 0.7, width: 1.4, height: 1.4)),
-                                 with: .color(.white.opacity(0.045)))
+                                 with: .color(KoeTheme.textPrimary.opacity(0.05)))
                         x += step
                     }
                     y += step

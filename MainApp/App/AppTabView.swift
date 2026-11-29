@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AppTabView: View {
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $router.selectedTab) {
@@ -31,8 +32,13 @@ struct AppTabView: View {
                 }
                 .tag(AppRouter.Tab.settings)
         }
-        // 「声」タブは暗い背景なので、開いている間だけ暗い配色にする（ほかのタブは端末の設定どおり）
-        .preferredColorScheme(router.selectedTab == .koe ? .dark : nil)
+        .onAppear { KoeSettings.applyAppearance() }
+        // 「キーボードから直接録音」がオンなら、アプリを開いたときに待機を始め直す（iOS に止められていた場合など）
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active {
+                Task { await KoeRecorder.shared.resumeStandbyIfWanted() }
+            }
+        }
     }
 }
 

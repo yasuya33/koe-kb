@@ -138,6 +138,8 @@ public struct KeyboardView<Extension: ApplicationSpecificKeyboardViewExtension>:
                 VStack(spacing: 0) {
                     if let detailState = variableStates.reportDetailState {
                         ExpandedReportView<Extension>(state: detailState)
+                    } else if let koeItems = variableStates.koeHistory {
+                        KoeHistoryPanel<Extension>(items: koeItems)
                     } else if isResultViewExpanded {
                         ExpandedResultView<Extension>(isResultViewExpanded: $isResultViewExpanded)
                     } else {

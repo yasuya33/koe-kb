@@ -24,7 +24,7 @@ struct KoeLiveActivity: Widget {
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
             .activityBackgroundTint(KoeTheme.background.opacity(0.92))
-            .activitySystemActionForegroundColor(.white)
+            .activitySystemActionForegroundColor(KoeTheme.textPrimary)
         } dynamicIsland: { context in
             let accent = KoeTheme.accent(context.state.phase)
             return DynamicIsland {
@@ -111,11 +111,11 @@ private struct StateLabel: View {
                 Text(state.startedAt, style: .timer)
                     .font(.system(size: 24, weight: .light, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(.white)
+                    .foregroundStyle(KoeTheme.textPrimary)
             } else {
                 Text(state.message)
                     .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(KoeTheme.textPrimary)
                     .lineLimit(1)
             }
             Text(caption)

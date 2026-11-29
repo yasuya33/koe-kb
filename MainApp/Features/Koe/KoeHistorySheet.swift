@@ -112,7 +112,6 @@ struct KoeHistorySheet: View {
         .overlay(alignment: .bottom) { KoeToast(text: toast) }
         .animation(.spring(duration: 0.3), value: toast)
         .sensoryFeedback(.success, trigger: toast) { _, new in new != nil }
-        .preferredColorScheme(.dark)
         .presentationBackground(KoeTheme.background)
         .presentationDragIndicator(.visible)
     }
@@ -241,7 +240,7 @@ private struct KoeEntryDetail: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(copied ? KoeTheme.success : KoeTheme.idle)
-            .foregroundStyle(.black)
+            .foregroundStyle(KoeTheme.onAccent)
             ShareLink(item: e.text, subject: Text(e.shareTitle)) {
                 Label("共有", systemImage: "square.and.arrow.up")
                     .frame(maxWidth: .infinity)
@@ -291,7 +290,7 @@ private struct KoeEntryDetail: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(KoeTheme.idle)
-            .foregroundStyle(.black)
+            .foregroundStyle(KoeTheme.onAccent)
             .disabled(working != nil)
             ShareLink(item: audio) {
                 Label("音声を共有", systemImage: "square.and.arrow.up")

@@ -207,6 +207,13 @@ public final class VariableStates: ObservableObject {
     @Published public var reportSuggestionState: ReportSuggestionState?
     @Published public var reportDetailState: ReportDetailState?
 
+    /// koe: 本体が録音中か（上の段のマイクの表示に使う）
+    @Published public var koeRecording = false
+    /// koe: 止めたあと、文字起こしの結果を待っている
+    @Published public var koeWaiting = false
+    /// koe: 履歴パネルを開いているときの中身（nil なら閉じている）
+    @Published public var koeHistory: [KoeKeyboardHistory.Item]?
+
     public func setSurroundingText(leftSide: String, center: String, rightSide: String) {
         self.surroundingText.leftSideText = leftSide
         self.surroundingText.centerText = center

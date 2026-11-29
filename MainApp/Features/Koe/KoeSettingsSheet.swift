@@ -15,11 +15,13 @@ struct KoeSettingsSheet: View {
     @State private var configured = KoeSettings.isConfigured
     @State private var minutes = KoeSettings.sessionMinutes
     @State private var confirmReset = false
+    @State private var appearance = KoeSettings.appearance
 
     var body: some View {
         NavigationStack {
             Form {
                 serverSection
+                appearanceSection
                 standbySection
                 guideSection
                 diagnosticsSection
@@ -34,7 +36,6 @@ struct KoeSettingsSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)  // シートの中だけ暗くする（ナビバー・キーボード・ダイアログも）
         .presentationBackground(KoeTheme.background)
         .presentationDragIndicator(.visible)
     }
@@ -68,7 +69,7 @@ struct KoeSettingsSheet: View {
                 Button("保存") { save() }
                     .buttonStyle(.borderedProminent)
                     .tint(KoeTheme.idle)
-                    .foregroundStyle(.black)
+                    .foregroundStyle(KoeTheme.onAccent)
                     .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .listRowBackground(KoeTheme.surface)
@@ -97,19 +98,38 @@ struct KoeSettingsSheet: View {
         }
     }
 
-    // MARK: キーボード待機
+    // MARK: 見た目
+
+    private var appearanceSection: some View {
+        Section("見た目") {
+            Picker("見た目", selection: $appearance) {
+                Text("iPhone に合わせる").tag("system")
+                Text("ライト").tag("light")
+                Text("ダーク").tag("dark")
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: appearance) { _, v in
+                KoeSettings.appearance = v
+                KoeSettings.applyAppearance()
+            }
+            .listRowBackground(KoeTheme.surface)
+        }
+    }
+
+    // MARK: キーボードから直接録音
 
     private var standbySection: some View {
         Section {
-            Picker("使わなければオフにする", selection: $minutes) {
-                ForEach([1, 5, 15, 30], id: \.self) { Text("\($0) 分").tag($0) }
+            Picker("自動でオフにする", selection: $minutes) {
+                Text("しない").tag(0)
+                ForEach([5, 15, 60], id: \.self) { Text($0 < 60 ? "\($0) 分使わなければ" : "1 時間使わなければ").tag($0) }
             }
             .onChange(of: minutes) { _, m in KoeSettings.sessionMinutes = m }
             .listRowBackground(KoeTheme.surface)
         } header: {
-            Text("キーボード待機")
+            Text("キーボードから直接録音")
         } footer: {
-            Text("待機中はマイクを開いたまま（画面上部にオレンジの点）なので、電池を少し使います。")
+            Text("iOS ではキーボードがマイクを使えないため、koe がマイクを開いて待っている間だけ、キーボードのマイクで画面を切り替えずに録音できます。待っている間は画面上部にオレンジの点が出て、電池を少し使います。iPhone の再起動後や、koe を上にスワイプして終了した後の 1 回目だけは koe が開きます（koe を開けば待機が始まります）。")
         }
     }
 

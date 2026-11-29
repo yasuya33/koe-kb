@@ -64,23 +64,9 @@ struct ResultBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
     var body: some View {
         Group {
             if variableStates.resultModel.displayState == .nothing {
-                HStack {
-                    if displayTabBarButton {
-                        tabBarButton
-                        if undoButtonAction != nil {
-                            Spacer()
-                        }
-                    }
-                }
-                .overlay {
-                    if let undoButtonAction {
-                        Button("取り消す", systemImage: "arrow.uturn.backward") {
-                            KeyboardFeedback<Extension>.click()
-                            self.action.registerAction(undoButtonAction.action, variableStates: variableStates)
-                        }
-                        .buttonStyle(ResultButtonStyle<Extension>(height: buttonHeight))
-                    }
-                }
+                // koe: 何も入力していないときは azooKey のアイコンの代わりに「音声入力・ペースト・履歴」を並べる
+                // （azooKey のタブバーは、この段の空いたところの長押しで開ける）
+                KoeBar<Extension>(buttonHeight: buttonHeight, undoAction: undoButtonAction)
                 .onAppear {
                     if variableStates.undoAction?.textChangedCount == variableStates.textChangedCount {
                         self.undoButtonAction = variableStates.undoAction

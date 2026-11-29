@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import UIKit
 
 struct KoeEntry: Codable, Identifiable, Hashable, Sendable {
     let id: UUID
@@ -44,6 +45,16 @@ final class KoeHistory: ObservableObject {
            let saved = try? JSONDecoder().decode([KoeEntry].self, from: data) {
             items = saved
         }
+        shareWithKeyboard()
+    }
+
+    /// キーボードの「履歴」用に、最近の分を名前付きペーストボードに置く（同じ開発者のアプリ同士で読める。App Group が無い署名でも届く）。
+    /// 名前と形は AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/KoeBar.swift の KoeKeyboardHistory と同じ
+    private func shareWithKeyboard() {
+        struct Shared: Encodable { let text: String; let date: Date }
+        let recent = items.filter { !$0.text.isEmpty }.prefix(30).map { Shared(text: $0.text, date: $0.date) }
+        guard let data = try? JSONEncoder().encode(Array(recent)) else { return }
+        UIPasteboard(name: UIPasteboard.Name("com.yasuya.koekb.history"), create: true)?.string = String(decoding: data, as: UTF8.self)
     }
 
     static func audioURL(_ name: String) -> URL {
@@ -108,6 +119,7 @@ final class KoeHistory: ObservableObject {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             // 画面ロック中に結果が届いても書けるように「最初のロック解除まで」の保護にする
             try JSONEncoder().encode(items).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            shareWithKeyboard()
         } catch {
             KoeRecorder.shared.log("履歴を保存できませんでした: \(error.localizedDescription)")
         }

@@ -65,14 +65,28 @@ extension KeyboardViewController {
     func koeStartWatching() {
         koeCurrent = self
         Self.koeObserveDarwin()
+        Self.variableStates.koeHistory = nil  // 開いたままキーボードを閉じた履歴パネルは閉じておく
         koeWatchTask?.cancel()
         // App Group が付く署名のときの経路（キーボードを開き直したときに、閉じていた間に届いた結果も入れる）
         koeWatchTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 self?.koeInsertIfArrived()
+                self?.koeSyncBar()
                 try? await Task.sleep(for: .milliseconds(400))
             }
         }
+    }
+
+    /// 上の段のマイクの表示（録音中 / 文字起こし中）を、本体の生存の合図と結果待ちの印から決める
+    private func koeSyncBar() {
+        let now = Date().timeIntervalSince1970
+        let alive = now - koeLastAlive < 2.5
+        let since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
+        let recording = alive && koeAppRecording
+        let waiting = alive && since > 0 && now - since <= 600
+        let vs = Self.variableStates
+        if vs.koeRecording != recording { vs.koeRecording = recording }
+        if vs.koeWaiting != waiting { vs.koeWaiting = waiting }
     }
 
     func koeStopWatching() {
@@ -119,6 +133,7 @@ extension KeyboardViewController {
 
     /// 入れて、待ちを終える（more なら、いま入れた分より後の結果を待ち続ける）
     private func koeInsert(_ text: String, more: Bool) {
+        KoeKeyboardHistory.remember(text)
         koeDefaults.set(more ? Date().timeIntervalSince1970 : 0, forKey: KoeKeyboardKeys.pendingSince)
         koePasteboardCount = UIPasteboard.general.changeCount
         Self.action.registerAction(.input(text, simplyInsert: true), variableStates: Self.variableStates)

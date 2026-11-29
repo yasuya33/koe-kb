@@ -69,7 +69,7 @@ struct KoeOrb: View {
                             Circle().fill(RadialGradient(colors: [accent.opacity(0.30), accent.opacity(0.02)],
                                                          center: .center, startRadius: 4, endRadius: 90))
                         )
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+                        .overlay(Circle().strokeBorder(KoeTheme.stroke, lineWidth: 0.5))
                         .padding(34)
                         .scaleEffect(coreScale)
                     Image(systemName: icon)
