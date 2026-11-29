@@ -25,6 +25,7 @@ private enum KoeKeyboardDarwin {
     static let aliveRecording = "com.yasuya.koekb.alive.rec"
     static let ended = "com.yasuya.koekb.ended"
     static let result = "com.yasuya.koekb.result"
+    static let resultMore = "com.yasuya.koekb.result.more"
     static let failed = "com.yasuya.koekb.failed"
 }
 
@@ -95,26 +96,36 @@ extension KeyboardViewController {
             Task { @MainActor in koeLastAlive = 0; koeAppRecording = false }
         }, KoeKeyboardDarwin.ended as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
-            Task { @MainActor in koeCurrent?.koeInsertFromResult() }
+            Task { @MainActor in koeCurrent?.koeInsertFromResult(more: false) }
         }, KoeKeyboardDarwin.result as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            Task { @MainActor in koeCurrent?.koeInsertFromResult(more: true) }
+        }, KoeKeyboardDarwin.resultMore as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             Task { @MainActor in SharedStore.userDefaults.set(0, forKey: KoeKeyboardKeys.pendingSince) }
         }, KoeKeyboardDarwin.failed as CFString, nil, .deliverImmediately)
     }
 
-    /// 本体から「結果を入れた」の合図。App Group の結果があればそれを、無ければクリップボードを入れる
-    private func koeInsertFromResult() {
-        if koeInsertIfArrived() { return }
+    /// 本体から「結果を入れた」の合図。App Group の結果があればそれを、無ければクリップボードを入れる。
+    /// more なら次の録音の結果も来るので、入れた後も待ち続ける
+    private func koeInsertFromResult(more: Bool) {
+        if koeInsertIfArrived(more: more) { return }
         let since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
         guard since > 0, Date().timeIntervalSince1970 - since <= 600,
               UIPasteboard.general.changeCount != koePasteboardCount,
               let text = UIPasteboard.general.string, !text.isEmpty else { return }
-        koeDefaults.set(0, forKey: KoeKeyboardKeys.pendingSince)
+        koeInsert(text, more: more)
+    }
+
+    /// 入れて、待ちを終える（more なら、いま入れた分より後の結果を待ち続ける）
+    private func koeInsert(_ text: String, more: Bool) {
+        koeDefaults.set(more ? Date().timeIntervalSince1970 : 0, forKey: KoeKeyboardKeys.pendingSince)
+        koePasteboardCount = UIPasteboard.general.changeCount
         Self.action.registerAction(.input(text, simplyInsert: true), variableStates: Self.variableStates)
     }
 
     @discardableResult
-    private func koeInsertIfArrived() -> Bool {
+    private func koeInsertIfArrived(more: Bool = false) -> Bool {
         let since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
         guard since > 0 else { return false }
         // 10 分以上前のマイクの結果待ちは捨てる（関係ない入力欄に突然入らないように）
@@ -124,8 +135,7 @@ extension KeyboardViewController {
         }
         guard koeDefaults.double(forKey: KoeKeyboardKeys.resultAt) > since,
               let text = koeDefaults.string(forKey: KoeKeyboardKeys.result), !text.isEmpty else { return false }
-        koeDefaults.set(0, forKey: KoeKeyboardKeys.pendingSince)
-        Self.action.registerAction(.input(text, simplyInsert: true), variableStates: Self.variableStates)
+        koeInsert(text, more: more)
         return true
     }
 }

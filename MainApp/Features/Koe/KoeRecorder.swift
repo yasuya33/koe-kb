@@ -106,6 +106,7 @@ final class KoeRecorder: ObservableObject {
     private var loop: Task<Void, Never>?
     private var starting = false
     private var sessionStarting = false
+    private static let maxRecordSeconds: Double = 300
     private var captureFromKeyboard = false  // いまの録音がキーボードからか（結果は入力欄に入るので通知を出さない）
 
     private init() {
@@ -222,6 +223,11 @@ final class KoeRecorder: ObservableObject {
                 if tick % 2 == 0 { KoeDarwin.post(self.isRecording ? KoeDarwin.aliveRecording : KoeDarwin.aliveIdle) }
                 if tick % 4 == 0 { KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.sessionAlive) }
                 tick += 1
+                // 止め忘れ（経路の変化で録音が切り替わったときなど）で録り続けないように
+                if self.isRecording, Date().timeIntervalSince(self.startedAt) > Self.maxRecordSeconds {
+                    self.log("最長時間に達したので停止")
+                    self.stop()
+                }
                 if tick % 4 == 0, self.persistent, !self.isRecording,
                    Date().timeIntervalSince(self.lastUsed) > Double(KoeSettings.sessionMinutes) * 60 {
                     self.log("しばらく使わなかったので待機を終了")
@@ -323,6 +329,7 @@ final class KoeRecorder: ObservableObject {
         } catch {
             log("開始失敗: \(error.localizedDescription)")
             status = error.localizedDescription
+            postFailedIfLast()
             if !persistent { endSession() }
             if !inSession { persistent = false }
             throw error
@@ -355,6 +362,7 @@ final class KoeRecorder: ObservableObject {
             try? FileManager.default.removeItem(at: url)
             status = "短すぎるので送りませんでした"
             KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
+            postFailedIfLast()
             finishActivity(status)
             return
         }
@@ -396,19 +404,19 @@ final class KoeRecorder: ObservableObject {
         do {
             log("PC へ送信")
             let (text, note) = try await upload(url)
+            let hasMore = isRecording || uploads > 1  // キーボードが次の結果も待てるように
             log("PC から返事（\(text.count) 文字\(note.isEmpty ? "" : "、整形なし")）")
             lastText = text
             if text.isEmpty {
                 status = "声が聞き取れませんでした"
-                KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
-                KoeDarwin.post(KoeDarwin.failed)
+                postFailedIfLast()
             } else {
                 UIPasteboard.general.string = text
                 KoeKeys.defaults.set(text, forKey: KoeKeys.result)
                 KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.resultAt)
                 status = note.isEmpty ? "コピーしました" : "コピーしました（\(note)）"
                 // キーボードはこの合図でクリップボード（App Group があればそちら）から入力欄に入れる
-                KoeDarwin.post(KoeDarwin.result)
+                KoeDarwin.post(hasMore ? KoeDarwin.resultMore : KoeDarwin.result)
                 // キーボードから録った分は入力欄に入るので、通知は出さない（うるさいので）
                 if !fromKeyboard {
                     notify(title: note.isEmpty ? "koe: コピーしました" : "koe: コピーしました（整形なし）", body: text)
@@ -418,8 +426,7 @@ final class KoeRecorder: ObservableObject {
         } catch {
             log("送信失敗: \(error.localizedDescription)")
             status = error.localizedDescription
-            KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
-            KoeDarwin.post(KoeDarwin.failed)
+            postFailedIfLast()
             notify(title: "koe: 失敗しました", body: status)
             finishActivity("失敗しました")
         }
@@ -437,6 +444,7 @@ final class KoeRecorder: ObservableObject {
         KoeKeys.defaults.set(false, forKey: KoeKeys.recording)
         KoeKeys.defaults.set(0, forKey: KoeKeys.sessionAlive)
         KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
+        KoeDarwin.post(KoeDarwin.failed)
         for a in Activity<KoeAttributes>.activities {
             Task { await a.end(nil, dismissalPolicy: .immediate) }
         }
@@ -461,10 +469,11 @@ final class KoeRecorder: ObservableObject {
 
     private func startActivity() throws {
         // 前の送信の表示が残っていれば使い回す（上書きすると古い表示が消えずに残る）
-        if activity != nil {
+        if let a = activity, a.activityState == .active {
             updateActivity(phase: "standby", message: "待機中")
             return
         }
+        activity = nil  // 利用者や OS がもう終わらせた表示は使い回さない
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { throw KoeError.noActivity }
         let state = KoeAttributes.ContentState(phase: "standby", startedAt: startedAt, message: "待機中")
         do {
@@ -484,10 +493,10 @@ final class KoeRecorder: ObservableObject {
     /// 1 回の録音が終わったとき: 待機中なら「待機中」の表示に戻し、そうでなければ数秒後に消す
     /// 次の録音が始まっていれば、録音中の表示（停止ボタン）を残す
     func finishActivity(_ message: String) {
-        if isRecording { return }
+        if isRecording || uploads > 1 { return }  // ほかの送信が残っていれば、最後の送信が片付ける
         if inSession {
             updateActivity(phase: "standby", message: message)
-        } else if uploads <= 1 {  // ほかの送信が残っていれば、最後の送信が消す
+        } else {
             endActivity(message)
         }
     }
@@ -497,6 +506,13 @@ final class KoeRecorder: ObservableObject {
         activity = nil
         let state = KoeAttributes.ContentState(phase: "done", startedAt: startedAt, message: message)
         Task { await a.end(.init(state: state, staleDate: nil), dismissalPolicy: .after(.now + 4)) }
+    }
+
+    /// キーボードに「この録音の結果は来ない」と伝える。次の録音・送信が続いていれば、キーボードは待ち続ける
+    private func postFailedIfLast() {
+        guard !isRecording, uploads <= 1 else { return }
+        KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
+        KoeDarwin.post(KoeDarwin.failed)
     }
 
     func notify(title: String, body: String) {

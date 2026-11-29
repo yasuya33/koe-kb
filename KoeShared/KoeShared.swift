@@ -37,6 +37,7 @@ enum KoeDarwin {
     static let aliveRecording = "com.yasuya.koekb.alive.rec"     // 本体 → キーボード: 録音中（0.5 秒ごと）
     static let ended = "com.yasuya.koekb.ended"                  // 本体 → キーボード: 待機を終えた
     static let result = "com.yasuya.koekb.result"                // 本体 → キーボード: 結果をクリップボードに入れた
+    static let resultMore = "com.yasuya.koekb.result.more"       // 同上。ただし次の録音・送信が続いているので、入れた後も待ち続ける
     static let failed = "com.yasuya.koekb.failed"                // 本体 → キーボード: 失敗（入力しない）
 
     static func post(_ name: String) {
