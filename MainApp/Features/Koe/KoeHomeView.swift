@@ -1,6 +1,8 @@
 //
 //  KoeHomeView.swift
-//  koe: 「声」タブ。録音ボタン・モード・送り先の設定・使い方・動作ログ
+//  koe: 「声」タブ。目線は 上（いまの状態）→ 中央（録音ボタン）→ 下（結果・キーボード待機）の順に流れる。
+//  よく触るもの（録音ボタン・結果のコピー・待機のスイッチ）は親指が届く中央〜下に、
+//  ときどきしか触らない設定（送り先・診断）は右上のボタンからシートに逃がしている
 //
 
 import SwiftUI
@@ -9,128 +11,341 @@ import UserNotifications
 
 struct KoeHomeView: View {
     @ObservedObject private var rec = KoeRecorder.shared
-    @State private var pasted = ""
     @State private var configured = KoeSettings.isConfigured
     @State private var modes: [KoeSettings.Mode] = []
     @State private var mode = KoeSettings.mode
-    @State private var note = ""
-    @State private var minutes = KoeSettings.sessionMinutes
+    @State private var showSettings = false
+    @State private var copied = false
+    @State private var expanded = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Button {
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 0) {
+                    header
+                    modeChips.padding(.top, 18)
+                    Spacer(minLength: 16)
+                    KoeOrb(phase: rec.phase, level: { rec.audioLevel }) {
                         Task { await rec.toggle() }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            Image(systemName: rec.isRecording ? "stop.circle.fill" : "mic.circle.fill")
-                                .font(.system(size: 72))
-                                .foregroundStyle(rec.isRecording ? .red : .orange)
-                            Spacer()
-                        }
                     }
                     .disabled(!configured)
-                    Text(rec.status).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-                    if !rec.lastText.isEmpty {
-                        Text(rec.lastText).textSelection(.enabled)
-                    }
-                }
-
-                Section {
-                    if rec.inSession {
-                        Label("待機中: キーボードのマイクで、画面を切り替えずに録音 / 停止できます", systemImage: "waveform")
-                            .foregroundStyle(.green)
-                        Text("左上の「◀」で元のアプリに戻ってください。").foregroundStyle(.secondary)
-                        Button("待機を終える（マイクを閉じる）", role: .destructive) { rec.endSession() }
-                    } else {
-                        Button("待機を始める") {
-                            Task {
-                                do {
-                                    try await rec.startSessionForKeyboard()
-                                } catch {
-                                    rec.status = error.localizedDescription
-                                }
-                            }
+                    .opacity(configured ? 1 : 0.45)
+                    statusBlock.padding(.top, 14)
+                    Spacer(minLength: 20)
+                    VStack(spacing: 12) {
+                        if !configured {
+                            setupCard
+                        } else if !rec.lastText.isEmpty {
+                            resultCard
                         }
-                        .disabled(!configured)
+                        standbyCard
                     }
-                    Picker("使わなければ終える", selection: $minutes) {
-                        ForEach([1, 5, 15, 30], id: \.self) { Text("\($0) 分").tag($0) }
-                    }
-                    .onChange(of: minutes) { _, m in KoeSettings.sessionMinutes = m }
-                } header: {
-                    Text("キーボードから録音（待機）")
-                } footer: {
-                    Text("キーボードのマイクを初めて押すと koe-kb が開き、待機に入ります。待機中はマイクを開いたまま（画面上部にオレンジの点）なので、電池を少し使います。")
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
+                .frame(minHeight: geo.size.height)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(KoeBackdrop(phase: rec.phase))
+        .environment(\.colorScheme, .dark)
+        .toolbarBackground(KoeTheme.background, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
+        .toolbarColorScheme(.dark, for: .tabBar)
+        .animation(.spring(duration: 0.45), value: rec.phase)
+        .animation(.spring(duration: 0.45), value: rec.lastText)
+        .sensoryFeedback(.impact(weight: .heavy), trigger: rec.isRecording) { _, now in now }
+        .sensoryFeedback(.impact(weight: .light), trigger: rec.isRecording) { _, now in !now }
+        .sheet(isPresented: $showSettings, onDismiss: {
+            configured = KoeSettings.isConfigured
+            Task { await loadModes() }
+        }) {
+            KoeSettingsSheet()
+        }
+        .task {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            await loadModes()
+        }
+    }
 
-                Section("モード") {
-                    if modes.isEmpty {
-                        Text("いまのモード: \(KoeSettings.modeName)（一覧は Tailscale 経由のときに出ます）").foregroundStyle(.secondary)
-                    } else {
-                        Picker("モード", selection: $mode) {
-                            ForEach(modes) { Text($0.name).tag($0.id) }
+    // MARK: 上: いまの状態と設定
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("koe")
+                    .font(.system(size: 34, weight: .semibold, design: .rounded))
+                    .foregroundStyle(KoeTheme.textPrimary)
+                Text("話して、整えて、入力する")
+                    .font(.caption)
+                    .foregroundStyle(KoeTheme.textTertiary)
+            }
+            Spacer()
+            KoeStatusPill(phase: rec.phase, configured: configured)
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(KoeTheme.textPrimary)
+                    .frame(width: 40, height: 40)
+                    .koeGlass(radius: 20)
+            }
+            .accessibilityLabel("設定")
+        }
+    }
+
+    /// 文字起こしの整え方。決めたら触らないので、目立たせすぎない
+    @ViewBuilder
+    private var modeChips: some View {
+        if modes.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles").font(.caption)
+                Text(KoeSettings.modeName).font(.subheadline.weight(.medium))
+            }
+            .foregroundStyle(KoeTheme.textSecondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .koeGlass(radius: 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(modes) { m in
+                        let selected = m.id == mode
+                        Button {
+                            mode = m.id
+                            KoeSettings.setMode(id: m.id, name: m.name)
+                        } label: {
+                            Text(m.name)
+                                .font(.subheadline.weight(selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? KoeTheme.textPrimary : KoeTheme.textSecondary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(selected ? KoeTheme.idle.opacity(0.16) : KoeTheme.surface, in: Capsule())
+                                .overlay(Capsule().strokeBorder(selected ? KoeTheme.idle.opacity(0.55) : KoeTheme.stroke, lineWidth: 0.8))
                         }
-                        .onChange(of: mode) { _, id in
-                            KoeSettings.setMode(id: id, name: modes.first { $0.id == id }?.name ?? id)
-                        }
                     }
-                }
-
-                Section {
-                    TextField("https://…ts.net/transcribe?k=…&mode=auto", text: $pasted, axis: .vertical)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button("クリップボードから貼る") { pasted = UIPasteboard.general.string ?? "" }
-                    Button("保存") {
-                        if KoeSettings.save(pasted: pasted) {
-                            configured = true
-                            pasted = ""
-                            note = "保存しました"
-                            Task { await loadModes() }
-                        } else {
-                            note = "URL を読めませんでした（k= の入った URL を貼ってください）"
-                        }
-                    }
-                    if !note.isEmpty { Text(note).foregroundStyle(.secondary) }
-                } header: {
-                    Text(configured ? "送り先（設定済み: \(KoeSettings.server ?? "")）" : "送り先（最初に設定）")
-                } footer: {
-                    Text("koe-desk のショートカット用 URL（https://…ts.net/transcribe?k=… の形。Tailscale の https の URL）を貼ってください。LAN の http:// の URL は iPhone が接続を拒否します。鍵が入っているので人に見せないでください。")
-                }
-
-                Section("使い方") {
-                    Text("背面タップ: 設定 → アクセシビリティ → タッチ → 背面タップ →「koe で録音 / 停止」。1 回目で録音、2 回目で停止して送信。")
-                    Text("停止は Dynamic Island を長押し、またはロック画面の「停止」でもできます。")
-                    Text("キーボード: タブバーのマイクを押すと録音、もう一度押すと停止して、結果が入力欄に自動で入ります。待機していないときだけ koe-kb が開くので、左上の「◀」で戻ってから話してください。")
-                    Text(KoeKeys.groupAvailable ? "キーボードとの連携: App Group あり"
-                                                : "キーボードとの連携: App Group なし（無料署名）。結果はクリップボード経由で入力欄に入ります")
-                        .foregroundStyle(.secondary)
-                    Text("キーボードはクリップボードを読むので、設定 → 一般 → キーボード → koe-kb で「フルアクセスを許可」をオンにしてください。")
-                }
-
-                Section {
-                    Button("強制リセット（録音と表示をまとめて片付ける）", role: .destructive) { rec.forceReset() }
-                    Button("動作ログをコピー") { UIPasteboard.general.string = rec.logs.joined(separator: "\n") }
-                    ForEach(Array(rec.logs.prefix(20).enumerated()), id: \.offset) { _, line in
-                        Text(line).font(.caption.monospaced()).foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("動作ログ（うまく動かないとき、この画面のスクショを送ってください）")
                 }
             }
-            .navigationTitle("koe")
-            .task {
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-                await loadModes()
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .sensoryFeedback(.selection, trigger: mode)
+        }
+    }
+
+    // MARK: 中央: 録音ボタンの下の一言
+
+    private var statusBlock: some View {
+        VStack(spacing: 6) {
+            switch rec.phase {
+            case "recording":
+                Text(rec.startedAt, style: .timer)
+                    .font(.system(size: 30, weight: .light, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(KoeTheme.textPrimary)
+                Text("タップで停止して文字起こし")
+                    .font(.footnote)
+                    .foregroundStyle(KoeTheme.textSecondary)
+            case "processing":
+                Text("文字起こし中")
+                    .font(.system(size: 22, weight: .medium, design: .rounded))
+                    .foregroundStyle(KoeTheme.textPrimary)
+                Text("そのまま次を録ることもできます")
+                    .font(.footnote)
+                    .foregroundStyle(KoeTheme.textSecondary)
+            default:
+                Text(configured ? "タップして話す" : "送り先が未設定です")
+                    .font(.system(size: 22, weight: .medium, design: .rounded))
+                    .foregroundStyle(KoeTheme.textPrimary)
+                if configured, !rec.status.isEmpty, rec.status != "待機中" {
+                    Text(rec.status)
+                        .font(.footnote)
+                        .foregroundStyle(KoeTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                }
             }
         }
+        .frame(maxWidth: .infinity)
+        .contentTransition(.opacity)
+    }
+
+    // MARK: 下: 結果・最初の設定・キーボード待機
+
+    private var setupCard: some View {
+        Button {
+            showSettings = true
+        } label: {
+            HStack(spacing: 14) {
+                KoeIconTile(symbol: "link", color: KoeTheme.idle, lit: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("送り先を設定する").font(.headline).foregroundStyle(KoeTheme.textPrimary)
+                    Text("koe-desk の URL を貼るだけ").font(.footnote).foregroundStyle(KoeTheme.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(KoeTheme.textTertiary)
+            }
+            .padding(16)
+            .koeGlass()
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var resultCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("最新の結果", systemImage: "text.quote")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(KoeTheme.textTertiary)
+                Spacer()
+                Button {
+                    UIPasteboard.general.string = rec.lastText
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copied = false
+                    }
+                } label: {
+                    Label(copied ? "コピー済み" : "コピー", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(copied ? KoeTheme.success : KoeTheme.idle)
+                        .contentTransition(.symbolEffect(.replace))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background((copied ? KoeTheme.success : KoeTheme.idle).opacity(0.12), in: Capsule())
+                }
+                .sensoryFeedback(.success, trigger: copied) { _, now in now }
+            }
+            Text(rec.lastText)
+                .font(.body)
+                .foregroundStyle(KoeTheme.textPrimary)
+                .lineLimit(expanded ? nil : 4)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onTapGesture { expanded.toggle() }
+        }
+        .padding(16)
+        .koeGlass()
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private var standbyCard: some View {
+        HStack(spacing: 14) {
+            KoeIconTile(symbol: "keyboard", color: KoeTheme.idle, lit: rec.inSession)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("キーボード待機").font(.headline).foregroundStyle(KoeTheme.textPrimary)
+                Text(rec.inSession ? "キーボードのマイクを押すだけで録音"
+                                   : "オンにすると画面を切り替えずに録音（\(KoeSettings.sessionMinutes) 分で自動オフ）")
+                    .font(.footnote)
+                    .foregroundStyle(KoeTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Toggle("キーボード待機", isOn: Binding(
+                get: { rec.inSession },
+                set: { on in
+                    if on {
+                        Task {
+                            do {
+                                try await rec.startSessionForKeyboard()
+                            } catch {
+                                rec.status = error.localizedDescription
+                            }
+                        }
+                    } else {
+                        rec.endSession()
+                    }
+                }
+            ))
+            .labelsHidden()
+            .tint(KoeTheme.idle)
+            .disabled(!configured)
+        }
+        .padding(16)
+        .koeGlass()
     }
 
     private func loadModes() async {
         modes = await KoeSettings.fetchModes()
         if !modes.contains(where: { $0.id == mode }), let first = modes.first { mode = first.id }
+    }
+}
+
+/// 右上の状態の札。点の色だけで状態が分かる
+private struct KoeStatusPill: View {
+    let phase: String
+    let configured: Bool
+
+    private var text: String {
+        switch phase {
+        case "recording": return "録音中"
+        case "processing": return "処理中"
+        case "standby": return "待機中"
+        default: return configured ? "準備OK" : "未設定"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(KoeTheme.accent(phase))
+                .frame(width: 7, height: 7)
+                .shadow(color: KoeTheme.accent(phase), radius: 4)
+            Text(text)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(KoeTheme.textPrimary)
+                .contentTransition(.numericText())
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .koeGlass(radius: 15)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// カードの左の角丸アイコン。オンのときだけ光る
+struct KoeIconTile: View {
+    let symbol: String
+    let color: Color
+    let lit: Bool
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(lit ? color : KoeTheme.textTertiary)
+            .frame(width: 42, height: 42)
+            .background((lit ? color : Color.white).opacity(lit ? 0.14 : 0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .shadow(color: lit ? color.opacity(0.45) : .clear, radius: 10)
+    }
+}
+
+/// 背景: ほぼ黒に、状態の色の光をひとつ。細かい点の格子で奥行きを出す
+struct KoeBackdrop: View {
+    let phase: String
+
+    var body: some View {
+        ZStack {
+            KoeTheme.background
+            RadialGradient(colors: [KoeTheme.accent(phase).opacity(0.22), .clear],
+                           center: UnitPoint(x: 0.5, y: 0.45), startRadius: 10, endRadius: 380)
+            Canvas { ctx, size in
+                let step: CGFloat = 22
+                var y: CGFloat = step / 2
+                while y < size.height {
+                    var x: CGFloat = step / 2
+                    while x < size.width {
+                        ctx.fill(Path(ellipseIn: CGRect(x: x - 0.7, y: y - 0.7, width: 1.4, height: 1.4)),
+                                 with: .color(.white.opacity(0.045)))
+                        x += step
+                    }
+                    y += step
+                }
+            }
+            LinearGradient(colors: [.clear, KoeTheme.background.opacity(0.9)], startPoint: .center, endPoint: .bottom)
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.6), value: phase)
     }
 }

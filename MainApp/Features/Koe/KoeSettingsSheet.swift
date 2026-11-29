@@ -1,0 +1,188 @@
+//
+//  KoeSettingsSheet.swift
+//  koe: 右上のボタンから開く設定。最初に一度だけ・困ったときだけ触るもの（送り先・待機の時間・使い方・診断）をまとめた
+//
+
+import SwiftUI
+import UIKit
+
+struct KoeSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var rec = KoeRecorder.shared
+    @State private var pasted = ""
+    @State private var note = ""
+    @State private var noteOK = true
+    @State private var configured = KoeSettings.isConfigured
+    @State private var minutes = KoeSettings.sessionMinutes
+    @State private var confirmReset = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                serverSection
+                standbySection
+                guideSection
+                diagnosticsSection
+            }
+            .scrollContentBackground(.hidden)
+            .background(KoeTheme.background.ignoresSafeArea())
+            .navigationTitle("設定")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完了") { dismiss() }.tint(KoeTheme.idle)
+                }
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .presentationBackground(KoeTheme.background)
+        .presentationDragIndicator(.visible)
+    }
+
+    // MARK: 送り先
+
+    private var serverSection: some View {
+        Section {
+            if configured, let server = KoeSettings.server {
+                Label {
+                    Text(server).font(.footnote.monospaced()).lineLimit(1).truncationMode(.middle)
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(KoeTheme.success)
+                }
+                .listRowBackground(KoeTheme.surface)
+            }
+            TextField("https://…ts.net/transcribe?k=…", text: $pasted, axis: .vertical)
+                .font(.footnote.monospaced())
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .listRowBackground(KoeTheme.surface)
+            HStack {
+                Button {
+                    pasted = UIPasteboard.general.string ?? ""
+                } label: {
+                    Label("貼り付け", systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(.bordered)
+                .tint(KoeTheme.textSecondary)
+                Spacer()
+                Button("保存") { save() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(KoeTheme.idle)
+                    .foregroundStyle(.black)
+                    .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .listRowBackground(KoeTheme.surface)
+            if !note.isEmpty {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(noteOK ? KoeTheme.success : KoeTheme.recording)
+                    .listRowBackground(KoeTheme.surface)
+            }
+        } header: {
+            Text(configured ? "送り先" : "送り先（最初に設定）")
+        } footer: {
+            Text("koe-desk のショートカット用 URL（Tailscale の https://…ts.net/transcribe?k=…）を貼ってください。LAN の http:// は iPhone が接続を拒否します。鍵が入っているので人に見せないでください。")
+        }
+    }
+
+    private func save() {
+        if KoeSettings.save(pasted: pasted) {
+            configured = true
+            pasted = ""
+            noteOK = true
+            note = "保存しました"
+        } else {
+            noteOK = false
+            note = "URL を読めませんでした（k= の入った URL を貼ってください）"
+        }
+    }
+
+    // MARK: キーボード待機
+
+    private var standbySection: some View {
+        Section {
+            Picker("使わなければオフにする", selection: $minutes) {
+                ForEach([1, 5, 15, 30], id: \.self) { Text("\($0) 分").tag($0) }
+            }
+            .onChange(of: minutes) { _, m in KoeSettings.sessionMinutes = m }
+            .listRowBackground(KoeTheme.surface)
+        } header: {
+            Text("キーボード待機")
+        } footer: {
+            Text("待機中はマイクを開いたまま（画面上部にオレンジの点）なので、電池を少し使います。")
+        }
+    }
+
+    // MARK: 使い方
+
+    private var guideSection: some View {
+        Section("使い方") {
+            KoeGuideRow(symbol: "keyboard", title: "キーボードから",
+                        text: "タブバーのマイクで録音、もう一度で停止すると入力欄に入ります。待機がオフのときだけ koe-kb が開くので、左上の「◀」で戻ってから話してください。")
+            KoeGuideRow(symbol: "hand.tap", title: "背面タップ",
+                        text: "設定 → アクセシビリティ → タッチ → 背面タップ →「koe で録音 / 停止」。結果はクリップボードと通知に届きます。")
+            KoeGuideRow(symbol: "capsule.portrait", title: "Dynamic Island",
+                        text: "長押しで停止・待機の終了ができます。ロック画面にも同じボタンが出ます。")
+            KoeGuideRow(symbol: "lock.open", title: "フルアクセス",
+                        text: "設定 → 一般 → キーボード → koe-kb で「フルアクセスを許可」をオン。結果をクリップボードから入力欄に入れるのに使います。")
+        }
+    }
+
+    // MARK: 診断
+
+    private var diagnosticsSection: some View {
+        Section {
+            LabeledContent("キーボード連携", value: KoeKeys.groupAvailable ? "App Group" : "クリップボード経由")
+                .listRowBackground(KoeTheme.surface)
+            Button {
+                UIPasteboard.general.string = rec.logs.joined(separator: "\n")
+            } label: {
+                Label("動作ログをコピー", systemImage: "doc.on.doc")
+            }
+            .tint(KoeTheme.idle)
+            .listRowBackground(KoeTheme.surface)
+            Button(role: .destructive) {
+                confirmReset = true
+            } label: {
+                Label("強制リセット", systemImage: "arrow.counterclockwise")
+            }
+            .listRowBackground(KoeTheme.surface)
+            .confirmationDialog("録音・待機・表示をまとめて片付けます", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("リセット", role: .destructive) { rec.forceReset() }
+            }
+            DisclosureGroup("動作ログ") {
+                ForEach(Array(rec.logs.prefix(30).enumerated()), id: \.offset) { _, line in
+                    Text(line).font(.caption2.monospaced()).foregroundStyle(KoeTheme.textSecondary)
+                }
+            }
+            .tint(KoeTheme.textSecondary)
+            .listRowBackground(KoeTheme.surface)
+        } header: {
+            Text("診断")
+        } footer: {
+            Text("うまく動かないときは、動作ログをコピーして送ってください（話した内容と鍵は含みません）。")
+        }
+    }
+}
+
+private struct KoeGuideRow: View {
+    let symbol: String
+    let title: String
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(KoeTheme.idle)
+                .frame(width: 28, height: 28)
+                .background(KoeTheme.idle.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(text).font(.footnote).foregroundStyle(KoeTheme.textSecondary)
+            }
+        }
+        .padding(.vertical, 2)
+        .listRowBackground(KoeTheme.surface)
+    }
+}

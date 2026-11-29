@@ -8,6 +8,7 @@
 //  本体に「録音 / 停止」を伝えるだけになる（画面は切り替わらない）。一定時間使わなければ待機を終える。
 //
 
+import Accelerate
 import ActivityKit
 import AVFoundation
 import Foundation
@@ -34,6 +35,9 @@ final class KoeTapWriter: @unchecked Sendable {
     private var file: AVAudioFile?
     private var frames: AVAudioFramePosition = 0
     private var rate: Double = 16000
+    private var _level: Float = 0  // 録音中の音量（0〜1）。画面の波形に使う
+
+    var level: Float { lock.withLock { _level } }
 
     func begin(_ f: AVAudioFile) {
         lock.withLock { file = f; frames = 0; rate = f.processingFormat.sampleRate }
@@ -45,6 +49,7 @@ final class KoeTapWriter: @unchecked Sendable {
             let secs = Double(frames) / rate
             file = nil  // 解放でファイルが確定する
             frames = 0
+            _level = 0
             return secs
         }
     }
@@ -52,6 +57,13 @@ final class KoeTapWriter: @unchecked Sendable {
     func write(_ buf: AVAudioPCMBuffer) {
         lock.withLock {
             guard let file else { return }
+            if let ch = buf.floatChannelData?[0], buf.frameLength > 0 {
+                var rms: Float = 0
+                vDSP_rmsqv(ch, 1, &rms, vDSP_Length(buf.frameLength))
+                // -50dB〜0dB を 0〜1 に。少しなめらかにする
+                let norm = max(0, min(1, (20 * log10(max(rms, 1e-6)) + 50) / 50))
+                _level = _level * 0.4 + norm * 0.6
+            }
             do {
                 try file.write(from: buf)
                 frames += AVAudioFramePosition(buf.frameLength)
@@ -95,12 +107,16 @@ final class KoeRecorder: ObservableObject {
     @Published var lastText = ""
     @Published var logs: [String] = []
     var isBusy: Bool { uploads > 0 }
+    /// 画面の状態: idle / standby / recording / processing（ライブアクティビティの phase と同じ名前）
+    var phase: String { isRecording ? "recording" : isBusy ? "processing" : inSession ? "standby" : "idle" }
+    /// 録音中の音量（0〜1）。毎フレーム読む
+    var audioLevel: Float { writer.level }
 
     private let engine = AVAudioEngine()
     private let writer = KoeTapWriter()
     private var persistent = false      // 待機を続けるか（false なら 1 回録ったら閉じる: 背面タップ・アプリ内のボタン）
     private var activity: Activity<KoeAttributes>?
-    private var startedAt = Date()
+    @Published private(set) var startedAt = Date()
     private var lastUsed = Date()
     private var fileURL: URL?
     private var loop: Task<Void, Never>?

@@ -10,48 +10,85 @@ struct KoeWidgetBundle: WidgetBundle {
     }
 }
 
+/// ロック画面と Dynamic Island。本体の「声」タブと同じ配色（KoeShared/KoeTheme.swift）で、色だけで状態が分かる
 struct KoeLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: KoeAttributes.self) { context in
-            // ロック画面・通知センター
-            HStack(spacing: 12) {
-                PhaseIcon(phase: context.state.phase)
+            // ロック画面・通知センター: 左に状態、右に操作（親指で押しやすい位置）
+            HStack(spacing: 14) {
+                PhaseOrb(phase: context.state.phase, size: 46)
                 StateLabel(state: context.state, modeName: context.attributes.modeName)
-                Spacer()
-                StopButton(state: context.state)
+                Spacer(minLength: 8)
+                ActionButton(state: context.state)
             }
-            .padding()
-            .activityBackgroundTint(Color.black.opacity(0.75))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+            .activityBackgroundTint(KoeTheme.background.opacity(0.92))
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let accent = KoeTheme.accent(context.state.phase)
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    PhaseIcon(phase: context.state.phase).padding(.leading, 8)
+                    PhaseOrb(phase: context.state.phase, size: 44).padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     StateLabel(state: context.state, modeName: context.attributes.modeName)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    StopButton(state: context.state).padding(.trailing, 8)
+                    ActionButton(state: context.state).padding(.trailing, 4)
                 }
             } compactLeading: {
-                PhaseIcon(phase: context.state.phase)
+                Image(systemName: PhaseOrb.symbol(context.state.phase))
+                    .foregroundStyle(accent)
             } compactTrailing: {
-                if context.state.phase == "recording" {
+                switch context.state.phase {
+                case "recording":
                     Text(context.state.startedAt, style: .timer)
                         .monospacedDigit()
+                        .foregroundStyle(accent)
                         .frame(maxWidth: 44)
-                } else {
-                    switch context.state.phase {
-                    case "processing": Image(systemName: "hourglass")
-                    case "done": Image(systemName: "checkmark")
-                    default: EmptyView()
-                    }
+                case "processing":
+                    ProgressView().tint(accent)
+                case "done":
+                    Image(systemName: "checkmark").foregroundStyle(accent)
+                default:
+                    Circle().fill(accent).frame(width: 6, height: 6)
                 }
             } minimal: {
-                PhaseIcon(phase: context.state.phase)
+                Image(systemName: PhaseOrb.symbol(context.state.phase))
+                    .foregroundStyle(accent)
             }
+            .keylineTint(accent)
         }
+    }
+}
+
+/// 状態の色で光る丸いアイコン
+private struct PhaseOrb: View {
+    let phase: String
+    let size: CGFloat
+
+    static func symbol(_ phase: String) -> String {
+        switch phase {
+        case "recording": return "mic.fill"
+        case "processing": return "waveform"
+        case "done": return "checkmark"
+        default: return "waveform"
+        }
+    }
+
+    var body: some View {
+        let accent = KoeTheme.accent(phase)
+        Image(systemName: Self.symbol(phase))
+            .font(.system(size: size * 0.40, weight: .semibold))
+            .foregroundStyle(KoeTheme.gradient(phase))
+            .frame(width: size, height: size)
+            .background(
+                Circle().fill(RadialGradient(colors: [accent.opacity(0.35), accent.opacity(0.08)],
+                                             center: .center, startRadius: 2, endRadius: size * 0.6))
+            )
+            .overlay(Circle().strokeBorder(accent.opacity(0.55), lineWidth: 1))
     }
 }
 
@@ -59,46 +96,60 @@ private struct StateLabel: View {
     let state: KoeAttributes.ContentState
     let modeName: String
 
+    private var caption: String {
+        switch state.phase {
+        case "standby": return "キーボードのマイクで録音"
+        case "recording": return "録音中・\(modeName)"
+        case "processing": return "文字起こし中・\(modeName)"
+        default: return "koe・\(modeName)"
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if state.phase == "recording" {
-                Text(state.startedAt, style: .timer).font(.headline).monospacedDigit()
+                Text(state.startedAt, style: .timer)
+                    .font(.system(size: 24, weight: .light, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
             } else {
-                Text(state.message).font(.headline)
+                Text(state.message)
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
             }
-            Text(state.phase == "standby" ? "キーボードのマイクで録音・\(modeName)" : "koe・\(modeName)")
-                .font(.caption).foregroundStyle(.secondary)
+            Text(caption)
+                .font(.caption)
+                .foregroundStyle(KoeTheme.textSecondary)
+                .lineLimit(1)
         }
     }
 }
 
-private struct StopButton: View {
+/// 録音中は「停止」、待機中は「終了」。それ以外は出さない
+private struct ActionButton: View {
     let state: KoeAttributes.ContentState
 
     var body: some View {
-        if state.phase == "recording" {
+        switch state.phase {
+        case "recording":
             Button(intent: KoeStopRecordingIntent()) {
                 Label("停止", systemImage: "stop.fill")
+                    .font(.subheadline.weight(.semibold))
             }
-            .tint(.red)
-        } else if state.phase == "standby" {
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(KoeTheme.recording)
+        case "standby":
             Button(intent: KoeEndSessionIntent()) {
                 Label("終了", systemImage: "xmark")
+                    .font(.subheadline.weight(.semibold))
             }
-            .tint(.gray)
-        }
-    }
-}
-
-/// 待機中は緑の波形、録音中は赤いマイク、それ以外はグレー
-private struct PhaseIcon: View {
-    let phase: String
-
-    var body: some View {
-        switch phase {
-        case "recording": Image(systemName: "mic.fill").foregroundStyle(.red)
-        case "standby": Image(systemName: "waveform").foregroundStyle(.green)
-        default: Image(systemName: "waveform").foregroundStyle(.gray)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(KoeTheme.textSecondary)
+        default:
+            EmptyView()
         }
     }
 }
