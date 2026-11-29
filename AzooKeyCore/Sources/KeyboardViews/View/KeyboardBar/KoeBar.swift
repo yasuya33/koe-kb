@@ -27,7 +27,9 @@ public enum KoeKeyboardHistory {
     /// 本体の履歴。読めなければ、このキーボードが入力欄に入れた分
     @MainActor public static func load() -> [Item] {
         if let s = UIPasteboard(name: UIPasteboard.Name(pasteboardName), create: false)?.string,
-           let items = try? JSONDecoder().decode([Item].self, from: Data(s.utf8)), !items.isEmpty {
+           let items = try? JSONDecoder().decode([Item].self, from: Data(s.utf8)) {
+            // 名前付きペーストボードは koe が終了すると消えるので、読めた一覧を手元にも残しておく（空なら本体で消された）
+            if let data = try? JSONEncoder().encode(items) { UserDefaults.standard.set(data, forKey: localKey) }
             return items
         }
         return local()

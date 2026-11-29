@@ -122,14 +122,14 @@ struct KoeSettingsSheet: View {
         Section {
             Picker("自動でオフにする", selection: $minutes) {
                 Text("しない").tag(0)
-                ForEach([5, 15, 60], id: \.self) { Text($0 < 60 ? "\($0) 分使わなければ" : "1 時間使わなければ").tag($0) }
+                ForEach([5, 15, 30, 60], id: \.self) { Text($0 < 60 ? "\($0) 分使わなければ" : "1 時間使わなければ").tag($0) }
             }
             .onChange(of: minutes) { _, m in KoeSettings.sessionMinutes = m }
             .listRowBackground(KoeTheme.surface)
         } header: {
             Text("キーボードから直接録音")
         } footer: {
-            Text("iOS ではキーボードがマイクを使えないため、koe がマイクを開いて待っている間だけ、キーボードのマイクで画面を切り替えずに録音できます。待っている間は画面上部にオレンジの点が出て、電池を少し使います。iPhone の再起動後や、koe を上にスワイプして終了した後の 1 回目だけは koe が開きます（koe を開けば待機が始まります）。")
+            Text("iOS ではキーボードがマイクを使えないため、koe がマイクを開いて待っている間だけ、キーボードのマイクで画面を切り替えずに録音できます。待っている間は画面上部にオレンジの点が出て、電池を少し使います。iPhone の再起動後、koe を上にスワイプして終了した後、電話や他のアプリがマイクを使った後は、待機が切れるので 1 回目は koe が開きます（koe を開けば待機がまた始まります）。")
         }
     }
 
@@ -138,7 +138,7 @@ struct KoeSettingsSheet: View {
     private var guideSection: some View {
         Section("使い方") {
             KoeGuideRow(symbol: "keyboard", title: "キーボードから",
-                        text: "タブバーのマイクで録音、もう一度で停止すると入力欄に入ります。待機がオフのときだけ koe-kb が開くので、左上の「◀」で戻ってから話してください。")
+                        text: "上の段の「音声入力」で録音、もう一度で停止すると入力欄に入ります。待機が切れているときは koe が開くので、左上の「◀」で戻ってから話してください。「履歴」から過去の文字起こしをタップで入力できます。")
             KoeGuideRow(symbol: "person.2", title: "会議の議事録",
                         text: "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。止めると PC が議事録にまとめます。そのまま録っておき、あとで履歴の「形を変える」から議事録にもできます。共有は履歴から。")
             KoeGuideRow(symbol: "hand.tap", title: "背面タップ",

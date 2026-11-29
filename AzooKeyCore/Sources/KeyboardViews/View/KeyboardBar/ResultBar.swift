@@ -90,7 +90,7 @@ struct ResultBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
                 }
             } else {
                 HStack {
-                    if variableStates.resultModel.displayState == .predictions && displayTabBarButton {
+                    if false, variableStates.resultModel.displayState == .predictions && displayTabBarButton {  // koe: 標準キーボードに合わせて azooKey のアイコンは出さない（タブバーは空いた段の長押し）
                         tabBarButton
                         Spacer()
                     }
