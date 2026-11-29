@@ -19,10 +19,11 @@ final class AppRouter: ObservableObject {
         if url.scheme?.lowercased() == "azookey" {
             let host = url.host?.lowercased()
             let lastPathComponent = url.lastPathComponent.lowercased()
-            // koe: キーボードのマイク（azooKey://koe/record）から。録音していなければ始め、録音中なら止める
+            // koe: キーボードのマイク（azooKey://koe/record）から。待機を始めて録音する（録音中なら止める）。
+            // 以後キーボードのマイクは本体を開かずに録音 / 停止を伝える
             if host == "koe", lastPathComponent == "record" {
                 selectedTab = .koe
-                Task { await KoeRecorder.shared.toggle() }
+                Task { await KoeRecorder.shared.toggleFromKeyboard() }
                 return
             }
             if host == "settings", lastPathComponent == "zenzai" {

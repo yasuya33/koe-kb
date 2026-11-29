@@ -14,7 +14,10 @@ enum KoeKeys {
     static let result = "koe.lastResult"          // 最後の結果（整形後）
     static let resultAt = "koe.lastResultAt"      // その時刻（1970 年からの秒）
     static let recording = "koe.recording"        // 本体が録音中か
-    static let stopRequested = "koe.stopRequested" // キーボードからの「停止」
+    static let sessionAlive = "koe.sessionAlive"  // 待機中の本体が毎秒書く時刻。新しければキーボードは本体を開かない
+    static let toggleAt = "koe.toggleAt"          // キーボードのマイクを押した時刻（待機中の本体が録音 / 停止する）
+    static let toggleNotification = "com.yasuya.koekb.toggle" // その合図の Darwin 通知
+    static let sessionMinutes = "koe.sessionMinutes" // 何分使わなければ待機を終えるか
     static let pendingSince = "koe.pendingSince"  // キーボードのマイクを押した時刻
     static let server = "koe.server"              // https://<PC>.ts.net
     static let key = "koe.key"
@@ -31,7 +34,7 @@ enum KoeKeys {
 /// 録音中に Dynamic Island とロック画面に出すライブアクティビティ
 struct KoeAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable, Sendable {
-        var phase: String      // recording / processing / done
+        var phase: String      // standby / recording / processing / done
         var startedAt: Date
         var message: String
     }
@@ -48,7 +51,23 @@ struct KoeStopRecordingIntent: LiveActivityIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         #if KOE_APP
-        await KoeRecorder.shared.stop()
+        KoeRecorder.shared.stop()
+        #endif
+        return .result()
+    }
+}
+
+/// ライブアクティビティの「終了」ボタン: 待機をやめてマイクを閉じる
+struct KoeEndSessionIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "待機を終える"
+    static let description = IntentDescription("キーボードから録音するための待機をやめて、マイクを閉じます。")
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if KOE_APP
+        KoeRecorder.shared.endSession()
         #endif
         return .result()
     }

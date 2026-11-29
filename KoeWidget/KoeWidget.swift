@@ -15,7 +15,7 @@ struct KoeLiveActivity: Widget {
         ActivityConfiguration(for: KoeAttributes.self) { context in
             // ロック画面・通知センター
             HStack(spacing: 12) {
-                Image(systemName: "mic.fill").foregroundStyle(.red)
+                PhaseIcon(phase: context.state.phase)
                 StateLabel(state: context.state, modeName: context.attributes.modeName)
                 Spacer()
                 StopButton(state: context.state)
@@ -26,7 +26,7 @@ struct KoeLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: "mic.fill").foregroundStyle(.red).padding(.leading, 8)
+                    PhaseIcon(phase: context.state.phase).padding(.leading, 8)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     StateLabel(state: context.state, modeName: context.attributes.modeName)
@@ -35,18 +35,17 @@ struct KoeLiveActivity: Widget {
                     StopButton(state: context.state).padding(.trailing, 8)
                 }
             } compactLeading: {
-                Image(systemName: context.state.phase == "recording" ? "mic.fill" : "waveform")
-                    .foregroundStyle(.red)
+                PhaseIcon(phase: context.state.phase)
             } compactTrailing: {
                 if context.state.phase == "recording" {
                     Text(context.state.startedAt, style: .timer)
                         .monospacedDigit()
                         .frame(maxWidth: 44)
                 } else {
-                    Image(systemName: context.state.phase == "done" ? "checkmark" : "hourglass")
+                    Image(systemName: context.state.phase == "processing" ? "hourglass" : "checkmark")
                 }
             } minimal: {
-                Image(systemName: "mic.fill").foregroundStyle(.red)
+                PhaseIcon(phase: context.state.phase)
             }
         }
     }
@@ -63,7 +62,8 @@ private struct StateLabel: View {
             } else {
                 Text(state.message).font(.headline)
             }
-            Text("koe・\(modeName)").font(.caption).foregroundStyle(.secondary)
+            Text(state.phase == "standby" ? "キーボードのマイクで録音・\(modeName)" : "koe・\(modeName)")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -77,6 +77,24 @@ private struct StopButton: View {
                 Label("停止", systemImage: "stop.fill")
             }
             .tint(.red)
+        } else if state.phase == "standby" {
+            Button(intent: KoeEndSessionIntent()) {
+                Label("終了", systemImage: "xmark")
+            }
+            .tint(.gray)
+        }
+    }
+}
+
+/// 待機中は緑の波形、録音中は赤いマイク、それ以外はグレー
+private struct PhaseIcon: View {
+    let phase: String
+
+    var body: some View {
+        switch phase {
+        case "recording": Image(systemName: "mic.fill").foregroundStyle(.red)
+        case "standby": Image(systemName: "waveform").foregroundStyle(.green)
+        default: Image(systemName: "waveform").foregroundStyle(.gray)
         }
     }
 }

@@ -570,7 +570,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     func openApp(scheme: String) {
-        self.koeWillOpenApp(scheme: scheme)
+        // koe: 本体が待機中なら、画面を切り替えずに録音 / 停止だけ伝える
+        if self.koeHandleMic(scheme: scheme) { return }
         // 日本語のURLは使えないので、パーセントエンコーディングを適用する
         guard let encoded = scheme.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: encoded) else {

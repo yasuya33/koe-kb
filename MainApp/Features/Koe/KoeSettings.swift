@@ -12,6 +12,11 @@ enum KoeSettings {
     static var mode: String { KoeKeys.defaults.string(forKey: KoeKeys.mode) ?? "auto" }
     static var modeName: String { KoeKeys.defaults.string(forKey: KoeKeys.modeName) ?? "おまかせ" }
     static var isConfigured: Bool { server != nil && key != nil }
+    /// キーボード用の待機を何分で終えるか（マイクを開いたままなので電池を使う）
+    static var sessionMinutes: Int {
+        get { let m = KoeKeys.defaults.integer(forKey: KoeKeys.sessionMinutes); return m > 0 ? m : 5 }
+        set { KoeKeys.defaults.set(newValue, forKey: KoeKeys.sessionMinutes) }
+    }
 
     /// 貼られた URL から送り先と鍵を取り出す。読めなければ false
     static func save(pasted: String) -> Bool {
