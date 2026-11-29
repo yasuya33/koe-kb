@@ -102,6 +102,12 @@ enum KoeSettings {
         return (r.text, r.mode)
     }
 
+    /// キーボード用の窓口（KoeLocalServer）の合言葉
+    static var keyboardToken: String? {
+        get { KoeKeys.defaults.string(forKey: KoeKeys.keyboardToken) }
+        set { KoeKeys.defaults.set(newValue, forKey: KoeKeys.keyboardToken) }
+    }
+
     /// 最後に koe-desk から取れたモード一覧（キーボードのモード選択に渡す）
     static var cachedModes: [Mode] {
         guard let d = KoeKeys.defaults.data(forKey: KoeKeys.modes),

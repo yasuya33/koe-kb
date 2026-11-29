@@ -24,13 +24,18 @@ final class AppRouter: ObservableObject {
             if host == "koe", lastPathComponent == "record" {
                 selectedTab = .koe
                 // キーボードの上の段で選んだモード（mode=）で録る
-                let mode = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "mode" }?.value
+                let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let mode = items.first { $0.name == "mode" }?.value
+                let token = items.first { $0.name == "t" }?.value
+                let openedAt = Date()
                 KoeHostReturn.shared.start()
                 Task { @MainActor in
+                    if let token, !token.isEmpty { KoeSettings.keyboardToken = token }  // キーボード用の窓口の合言葉
+                    KoeLocalServer.shared.start()
                     if let mode { KoeRecorder.shared.setModeFromKeyboard(mode) }
                     await KoeRecorder.shared.toggleFromKeyboard()
                     // 録音が始まったら、キーボードを使っていたアプリへ自動で戻る（録音は裏で続く）
-                    if KoeRecorder.shared.isRecording { await KoeHostReturn.shared.returnToHost() }
+                    if KoeRecorder.shared.isRecording { await KoeHostReturn.shared.returnToHost(since: openedAt) }
                 }
                 return
             }

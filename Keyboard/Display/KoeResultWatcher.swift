@@ -1,8 +1,9 @@
 //
 //  KoeResultWatcher.swift
-//  koe: タブバーのマイク。本体が待機中なら画面を切り替えずに録音 / 停止を伝え、結果が届いたら入力欄に自動で入れる。
-//  無料署名では App Group が付かず UserDefaults を共有できないので、合図は Darwin 通知、結果はクリップボードで受け取る
-//  （App Group が付く署名なら、App Group の結果も使う）。クリップボードを読むのでフルアクセスが要る
+//  KoeStyle: 上の段の録音ボタン。本体が待機中なら画面を切り替えずに録音 / 停止を伝え、結果が届いたら入力欄に自動で入れる。
+//  無料署名では App Group が無く、待機中（バックグラウンド）の本体はクリップボードにも書けない（iOS 15 以降、前面でないと書けない）。
+//  そこで、本体が同じ iPhone の中だけで開く窓口（127.0.0.1、MainApp/Features/Koe/KoeLocalServer.swift）へ結果を取りに行く。
+//  合図は Darwin 通知。窓口の合言葉はキーボードが作って本体に渡す（KoeKeyboardStore.sendToken）。ネットワークを使うのでフルアクセスが要る
 //
 
 import AzooKeyUtils
@@ -23,6 +24,7 @@ private enum KoeKeyboardDarwin {
     static let toggle = "com.yasuya.koekb.toggle"
     static let aliveIdle = "com.yasuya.koekb.alive.idle"
     static let aliveRecording = "com.yasuya.koekb.alive.rec"
+    static let aliveBusy = "com.yasuya.koekb.alive.busy"
     static let ended = "com.yasuya.koekb.ended"
     static let result = "com.yasuya.koekb.result"
     static let resultMore = "com.yasuya.koekb.result.more"
@@ -32,16 +34,21 @@ private enum KoeKeyboardDarwin {
 /// Darwin 通知で知った本体の状態（このキーボードのプロセスの中だけ）
 @MainActor private var koeLastAlive: Double = 0
 @MainActor private var koeAppRecording = false
-@MainActor private var koePasteboardCount = -1  // マイクを押したときのクリップボードの変更回数。変わっていれば本体が結果を入れた
+@MainActor private var koeAppBusy = false          // 本体が送信中（PC の文字起こしを待っている）
+@MainActor private var koeLastBusy: Double = 0
+@MainActor private var koeLastInsertedAt: Double = 0  // 入れた結果の時刻（同じ結果を二度入れない）
+@MainActor private var koeFetching = false
+@MainActor private var koeLastPoll: Double = 0
+@MainActor private var koeStoppedAt: Double = 0     // 上の段で録音を止めた時刻（結果を待っている）
 @MainActor private weak var koeCurrent: KeyboardViewController?
+@MainActor private weak var koeWatchOwner: KeyboardViewController?
 @MainActor private var koeObserving = false
 @MainActor private var koeWatchTask: Task<Void, Never>?
-@MainActor private var koeStoppedAt: Double = 0  // 上の段で録音を止めた時刻（結果を待っている）
 
 extension KeyboardViewController {
     private var koeDefaults: UserDefaults { SharedStore.userDefaults }
 
-    /// マイク（azooKey://koe/record）を押したとき。この時刻より後に届いた結果を自動で入れる。
+    /// 録音ボタン（azooKey://koe/record）を押したとき。この時刻より後に届いた結果を自動で入れる。
     /// 本体が待機中（2.5 秒以内に生存の合図あり）なら、本体を開かずに録音 / 停止を伝えて true を返す
     func koeHandleMic(scheme: String) -> Bool {
         guard scheme.lowercased().contains("koe/record") else { return false }
@@ -50,8 +57,8 @@ extension KeyboardViewController {
         let since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
         if since <= 0 || now - since > 600 {
             koeDefaults.set(now, forKey: KoeKeyboardKeys.pendingSince)
-            koePasteboardCount = UIPasteboard.general.changeCount
         }
+        KoeKeyboardStore.sendToken()  // 窓口の合言葉を本体に渡しておく
         let alive = max(koeLastAlive, koeDefaults.double(forKey: KoeKeyboardKeys.sessionAlive))
         guard now - alive < 2.5 else { return false }
         // 録音を始めるときにも、上の段で選んだモードを本体に渡し直す（URL の mode=）
@@ -70,11 +77,17 @@ extension KeyboardViewController {
 
     func koeStartWatching() {
         koeCurrent = self
+        koeWatchOwner = self
         Self.koeObserveDarwin()
-        Self.variableStates.koePanel = nil  // 開いたままキーボードを閉じた一覧は閉じておく
-        Self.variableStates.koeMode = KoeKeyboardStore.currentMode()
+        let vs = Self.variableStates
+        vs.koePanel = nil  // 開いたままキーボードを閉じた一覧は閉じておく
+        vs.koeMode = KoeKeyboardStore.currentMode()
+        KoeKeyboardStore.sendToken()
+        // 窓口から最新のモード一覧・履歴を取っておく（本体が動いていなければ、前に取った分のまま）
+        Task { @MainActor in
+            if await KoeKeyboardStore.refresh() { vs.koeMode = KoeKeyboardStore.currentMode() }
+        }
         koeWatchTask?.cancel()
-        // App Group が付く署名のときの経路（キーボードを開き直したときに、閉じていた間に届いた結果も入れる）
         koeWatchTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 self?.koeInsertIfArrived()
@@ -84,22 +97,35 @@ extension KeyboardViewController {
         }
     }
 
-    /// 上の段のマイクの表示（録音中 / 文字起こし中）を、本体の生存の合図と結果待ちの印から決める
+    func koeStopWatching() {
+        if koeCurrent === self { koeCurrent = nil }
+        // 別の画面が見張りを引き継いでいたら止めない（azooKey は画面を作り直すことがある）
+        guard koeWatchOwner === self else { return }
+        koeWatchOwner = nil
+        koeWatchTask?.cancel()
+        koeWatchTask = nil
+    }
+
+    /// 上の段の表示（録音中 / 文字起こし中）を決める。止めた後は、本体の送信が終わったら結果を取りに行く
     private func koeSyncBar() {
         let now = Date().timeIntervalSince1970
         let alive = now - koeLastAlive < 2.5
-        var since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
         let recording = alive && koeAppRecording
+        var since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
         if koeStoppedAt > 0, !recording {
             if since <= 0 {
                 koeStoppedAt = 0  // 入れ終わった・失敗の合図が来た
-            } else if UIPasteboard.general.changeCount != koePasteboardCount {
-                // 予備: 結果の合図を取りこぼしても、本体がクリップボードに入れていれば入れる
-                koeInsertFromResult(more: false)
-            } else if now - koeStoppedAt > 60 {
-                // 止めてから 60 秒たっても届かなければ待つのをやめる（「文字起こし中」が残り続けないように）
-                koeDefaults.set(0, forKey: KoeKeyboardKeys.pendingSince)
-                koeStoppedAt = 0
+            } else if !(alive && koeAppBusy) {
+                // 送信が終わっていれば、結果の合図を取りこぼしていても窓口へ取りに行く（1 秒おき）
+                if now - koeLastPoll > 1 {
+                    koeLastPoll = now
+                    koeFetchAndInsert(more: false)
+                }
+                // 送信が終わって 10 秒たっても入らなければ待つのをやめる（「文字起こし中」が残り続けないように）
+                if now - max(koeStoppedAt, koeLastBusy) > 10 {
+                    koeDefaults.set(0, forKey: KoeKeyboardKeys.pendingSince)
+                    koeStoppedAt = 0
+                }
             }
             since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
         }
@@ -109,12 +135,6 @@ extension KeyboardViewController {
         if vs.koeRecording != recording { vs.koeRecording = recording }
         if vs.koeWaiting != waiting { vs.koeWaiting = waiting }
         if !recording, !KoeLevelMeter.shared.levels.isEmpty { KoeLevelMeter.shared.levels = [] }
-    }
-
-    func koeStopWatching() {
-        koeWatchTask?.cancel()
-        koeWatchTask = nil
-        if koeCurrent === self { koeCurrent = nil }
     }
 
     /// Darwin 通知の受け取りを一度だけ登録する（コールバックは何も捕まえられないので、状態はファイル内の変数に置く）
@@ -133,19 +153,28 @@ extension KeyboardViewController {
             }, "com.yasuya.koekb.level.\(n)" as CFString, nil, .deliverImmediately)
         }
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
-            Task { @MainActor in koeLastAlive = Date().timeIntervalSince1970; koeAppRecording = false }
+            Task { @MainActor in koeLastAlive = Date().timeIntervalSince1970; koeAppRecording = false; koeAppBusy = false }
         }, KoeKeyboardDarwin.aliveIdle as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
-            Task { @MainActor in koeLastAlive = Date().timeIntervalSince1970; koeAppRecording = true }
+            Task { @MainActor in koeLastAlive = Date().timeIntervalSince1970; koeAppRecording = true; koeAppBusy = false }
         }, KoeKeyboardDarwin.aliveRecording as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
-            Task { @MainActor in koeLastAlive = 0; koeAppRecording = false }
+            Task { @MainActor in
+                let now = Date().timeIntervalSince1970
+                koeLastAlive = now
+                koeLastBusy = now
+                koeAppRecording = false
+                koeAppBusy = true
+            }
+        }, KoeKeyboardDarwin.aliveBusy as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            Task { @MainActor in koeLastAlive = 0; koeAppRecording = false; koeAppBusy = false }
         }, KoeKeyboardDarwin.ended as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
-            Task { @MainActor in koeCurrent?.koeInsertFromResult(more: false) }
+            Task { @MainActor in koeCurrent?.koeFetchAndInsert(more: false) }
         }, KoeKeyboardDarwin.result as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
-            Task { @MainActor in koeCurrent?.koeInsertFromResult(more: true) }
+            Task { @MainActor in koeCurrent?.koeFetchAndInsert(more: true) }
         }, KoeKeyboardDarwin.resultMore as CFString, nil, .deliverImmediately)
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             Task { @MainActor in
@@ -155,26 +184,30 @@ extension KeyboardViewController {
         }, KoeKeyboardDarwin.failed as CFString, nil, .deliverImmediately)
     }
 
-    /// 本体から「結果を入れた」の合図。App Group の結果があればそれを、無ければクリップボードを入れる。
-    /// more なら次の録音の結果も来るので、入れた後も待ち続ける
-    private func koeInsertFromResult(more: Bool) {
-        if koeInsertIfArrived(more: more) { return }
-        let since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
-        guard since > 0, Date().timeIntervalSince1970 - since <= 600,
-              UIPasteboard.general.changeCount != koePasteboardCount,
-              let text = UIPasteboard.general.string, !text.isEmpty else { return }
-        koeInsert(text, more: more)
+    /// 本体の窓口から結果を取ってきて入れる。待っている結果（マイクを押した後の時刻のもの）だけを入れる
+    private func koeFetchAndInsert(more: Bool) {
+        guard !koeFetching else { return }
+        koeFetching = true
+        Task { @MainActor [weak self] in
+            defer { koeFetching = false }
+            let result = await KoeKeyboardStore.fetchResult()
+            let since = SharedStore.userDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
+            guard let self, let r = result, since > 0, r.at > since, r.at > koeLastInsertedAt, !r.text.isEmpty else { return }
+            self.koeInsert(r.text, more: more, at: r.at)
+        }
     }
 
     /// 入れて、待ちを終える（more なら、いま入れた分より後の結果を待ち続ける）
-    private func koeInsert(_ text: String, more: Bool) {
+    private func koeInsert(_ text: String, more: Bool, at: Double) {
+        koeLastInsertedAt = max(koeLastInsertedAt, at)
         KoeKeyboardStore.remember(text)
         koeDefaults.set(more ? Date().timeIntervalSince1970 : 0, forKey: KoeKeyboardKeys.pendingSince)
-        koePasteboardCount = UIPasteboard.general.changeCount
         if !more { koeStoppedAt = 0 }
         Self.action.registerAction(.input(text, simplyInsert: true), variableStates: Self.variableStates)
+        koeSyncBar()
     }
 
+    /// App Group が付く署名のときの経路（キーボードを開き直したときに、閉じていた間に届いた結果も入れる）
     @discardableResult
     private func koeInsertIfArrived(more: Bool = false) -> Bool {
         let since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)
@@ -184,9 +217,10 @@ extension KeyboardViewController {
             koeDefaults.set(0, forKey: KoeKeyboardKeys.pendingSince)
             return false
         }
-        guard koeDefaults.double(forKey: KoeKeyboardKeys.resultAt) > since,
+        let at = koeDefaults.double(forKey: KoeKeyboardKeys.resultAt)
+        guard at > since, at > koeLastInsertedAt,
               let text = koeDefaults.string(forKey: KoeKeyboardKeys.result), !text.isEmpty else { return false }
-        koeInsert(text, more: more)
+        koeInsert(text, more: more, at: at)
         return true
     }
 }

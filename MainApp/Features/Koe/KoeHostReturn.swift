@@ -39,30 +39,39 @@ final class KoeHostReturn: NSObject {
 
     /// 元のアプリへ戻る。戻れたら true
     @discardableResult
-    func returnToHost() async -> Bool {
-        // 起動直後は手がかりが届くまで少しかかる（最大 2 秒待つ）。5 秒より古いものは別の操作のものなので使わない
+    func returnToHost(since: Date) async -> Bool {
+        // 手がかりは URL を受けてから 1 秒ほどで届く。それより前のものは別の操作のものなので使わない（最大 2 秒待つ）
+        let from = since.addingTimeInterval(-1)
         for _ in 0..<20 {
-            if let h = lastHost, Date().timeIntervalSince(h.at) < 5 { break }
+            if let h = lastHost, h.at >= from { break }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        guard let h = lastHost, Date().timeIntervalSince(h.at) < 7 else {
+        guard let h = lastHost, h.at >= from else {
             KoeRecorder.shared.log("元のアプリが分からないので戻らない")
             return false
         }
         lastHost = nil
-        if let scheme = Self.schemes[h.id], let url = URL(string: scheme), await UIApplication.shared.open(url) {
-            KoeRecorder.shared.log("元のアプリ（\(h.id)）に戻った")
-            return true
+        guard let scheme = Self.schemes[h.id], let url = URL(string: scheme) else {
+            KoeRecorder.shared.log("元のアプリ（\(h.id)）の開き方が分からないので戻らない")
+            return false
         }
-        KoeRecorder.shared.log("元のアプリ（\(h.id)）の開き方が分からないので戻らない")
+        // 起動した直後は開けないことがあるので、一度だけやり直す
+        for attempt in 0..<2 {
+            if await UIApplication.shared.open(url) {
+                KoeRecorder.shared.log("元のアプリ（\(h.id)）に戻った")
+                return true
+            }
+            if attempt == 0 { try? await Task.sleep(for: .milliseconds(600)) }
+        }
+        KoeRecorder.shared.log("元のアプリ（\(h.id)）を開けなかった")
         return false
     }
 
     /// よく使うアプリの URL スキーム（ここに無いアプリでは戻らない）
     private static let schemes: [String: String] = [
         "jp.naver.line": "line://",
-        "com.apple.MobileSMS": "sms:",
-        "com.apple.mobilemail": "message:",
+        "com.apple.MobileSMS": "sms://",
+        "com.apple.mobilemail": "message://",
         "com.apple.mobilenotes": "mobilenotes://",
         "com.apple.reminders": "x-apple-reminderkit://",
         "com.apple.mobilesafari": "x-web-search://",

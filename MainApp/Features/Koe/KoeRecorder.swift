@@ -194,7 +194,6 @@ final class KoeRecorder: ObservableObject {
         guard !id.isEmpty, id != KoeSettings.mode else { return }
         let name = KoeSettings.cachedModes.first { $0.id == id }?.name ?? id
         KoeSettings.setMode(id: id, name: name)
-        KoeHistory.shared.shareWithKeyboard()
         NotificationCenter.default.post(name: .koeModeChanged, object: nil)
         log("キーボードでモードを「\(name)」に")
     }
@@ -254,6 +253,7 @@ final class KoeRecorder: ObservableObject {
         sessionStarting = true  // 許可やセッション切り替えを待つあいだに二重にタップを付けないように
         defer { sessionStarting = false }
         guard await AVAudioApplication.requestRecordPermission() else { throw KoeError.noMic }
+        KoeLocalServer.shared.start()  // キーボードが結果を取りに来る窓口
         try await Self.activateSession()
         guard KoeTapWriter.install(on: engine.inputNode, writer: writer) else {
             Self.deactivateSession()
@@ -289,7 +289,8 @@ final class KoeRecorder: ObservableObject {
                 // 生存の合図（0.5 秒ごと）。キーボードはこれが 2.5 秒以内に届いていれば本体を開かない
                 if now.timeIntervalSince(lastAlive) >= 0.5 {
                     lastAlive = now
-                    KoeDarwin.post(self.isRecording ? KoeDarwin.aliveRecording : KoeDarwin.aliveIdle)
+                    KoeDarwin.post(self.isRecording ? KoeDarwin.aliveRecording
+                                   : self.uploads > 0 ? KoeDarwin.aliveBusy : KoeDarwin.aliveIdle)
                     // App Group がある署名のときだけ（無料署名ではキーボードから読めないので書かない）
                     if KoeKeys.groupAvailable { KoeKeys.defaults.set(now.timeIntervalSince1970, forKey: KoeKeys.sessionAlive) }
                 }
@@ -507,11 +508,15 @@ final class KoeRecorder: ObservableObject {
                 postFailedIfLast()
             } else {
                 KoeHistory.shared.add(text: text, mode: r.mode, seconds: seconds, serverID: r.serverID)
+                // 裏にいるとクリップボードに書けない（iOS 15 以降）。書けたかを動作ログに残す
+                let before = UIPasteboard.general.changeCount
                 UIPasteboard.general.string = text
+                log(UIPasteboard.general.changeCount != before ? "クリップボードに入れた" : "クリップボードに入れられなかった（裏にいるため）")
                 status = note.isEmpty ? "コピーしました（\(took)）" : "コピーしました（\(took)・\(note)）"
                 if fromKeyboard {
-                    // キーボードはこの合図でクリップボード（App Group があればそちら）から入力欄に入れる。
+                    // キーボードはこの合図で本体の窓口（App Group があればそちら）から結果を取って入力欄に入れる。
                     // キーボード以外で録った分（会議など）は送らない: 結果を待っている入力欄に紛れ込まないように
+                    KoeLocalServer.shared.setResult(text)
                     KoeKeys.defaults.set(text, forKey: KoeKeys.result)
                     KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.resultAt)
                     KoeDarwin.post(hasMore ? KoeDarwin.resultMore : KoeDarwin.result)

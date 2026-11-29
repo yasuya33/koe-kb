@@ -132,7 +132,6 @@ struct KoeHomeView: View {
                         Button {
                             mode = m.id
                             KoeSettings.setMode(id: m.id, name: m.name)
-                            KoeHistory.shared.shareWithKeyboard()
                         } label: {
                             Text(m.name)
                                 .font(.subheadline.weight(selected ? .semibold : .regular))
@@ -318,10 +317,7 @@ struct KoeHomeView: View {
 
     private func loadModes() async {
         modes = await KoeSettings.fetchModes()
-        defer {
-            KoeHistory.shared.shareWithKeyboard()  // キーボードのモード選択に一覧を渡す
-            KoeRecorder.shared.observeKeyboardModes()
-        }
+        defer { KoeRecorder.shared.observeKeyboardModes() }  // キーボードのモード選択を受けられるように
         // PC 側でいまのモードが消えていたら先頭に切り替えて保存する（画面と送信のモードをそろえる）
         if !modes.contains(where: { $0.id == mode }), let first = modes.first {
             mode = first.id

@@ -45,13 +45,11 @@ final class KoeHistory: ObservableObject {
            let saved = try? JSONDecoder().decode([KoeEntry].self, from: data) {
             items = saved
         }
-        shareWithKeyboard()
     }
 
-    /// キーボードの上の段（履歴・モード選択）用に、最近の履歴・モード一覧・いまのモードを名前付きペーストボードに置く
-    /// （同じ開発者のアプリ同士で読める。App Group が無い署名でも届く）。
-    /// 名前と形は AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/KoeBar.swift の KoeKeyboardStore と同じ
-    func shareWithKeyboard() {
+    /// キーボードの上の段（履歴・モード選択）に渡す中身。キーボードが本体の窓口（KoeLocalServer）へ取りに来る。
+    /// 形は AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/KoeBar.swift の KoeKeyboardStore.Shared と同じ
+    func sharedJSON() -> Data? {
         struct Item: Encodable { let text: String; let date: Date }
         struct Mode: Encodable { let id: String; let name: String }
         struct Shared: Encodable { let history: [Item]; let modes: [Mode]; let mode: String; let modeAt: Date }
@@ -59,8 +57,7 @@ final class KoeHistory: ObservableObject {
                             modes: KoeSettings.cachedModes.map { Mode(id: $0.id, name: $0.name) },
                             mode: KoeSettings.mode,
                             modeAt: Date(timeIntervalSince1970: KoeKeys.defaults.double(forKey: KoeKeys.modeAt)))
-        guard let data = try? JSONEncoder().encode(shared) else { return }
-        UIPasteboard(name: UIPasteboard.Name("com.yasuya.koekb.history"), create: true)?.string = String(decoding: data, as: UTF8.self)
+        return try? JSONEncoder().encode(shared)
     }
 
     static func audioURL(_ name: String) -> URL {
@@ -125,7 +122,6 @@ final class KoeHistory: ObservableObject {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             // 画面ロック中に結果が届いても書けるように「最初のロック解除まで」の保護にする
             try JSONEncoder().encode(items).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            shareWithKeyboard()
         } catch {
             KoeRecorder.shared.log("履歴を保存できませんでした: \(error.localizedDescription)")
         }

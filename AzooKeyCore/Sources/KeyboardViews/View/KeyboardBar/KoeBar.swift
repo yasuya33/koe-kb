@@ -8,7 +8,7 @@ import Foundation
 import SwiftUI
 import UIKit
 
-/// 本体アプリと共有する中身（履歴・モード一覧・いまのモード）と、キーボードで選んだモード
+/// 本体アプリから取ってくる中身（履歴・モード一覧・いまのモード）と、キーボードで選んだモード
 public enum KoeKeyboardStore {
     public struct Item: Codable, Sendable, Equatable {
         public let text: String
@@ -37,39 +37,84 @@ public enum KoeKeyboardStore {
         var modeAt: Date?  // 本体でモードが最後に変わった時刻（キーボードで選んだものより新しければ本体が勝つ）
     }
 
-    /// 本体 → キーボード: 名前付きペーストボード（同じ開発者のアプリ同士で読める。App Group が無い署名でも届く）。
-    /// 本体の MainApp/Features/Koe/KoeHistory.swift と同じ名前・形
-    static let sharedPasteboard = "com.yasuya.koekb.history"
-    /// キーボード → 本体: 選んだモード。待機中の本体はバックグラウンドでペーストボードを読めないので、
-    /// ID を Darwin 通知の名前の後ろに付けて送る（本体の KoeShared/KoeShared.swift の KoeDarwin.modePrefix と同じ）
+    public struct Result: Decodable, Sendable {
+        public let text: String
+        public let at: Double
+    }
+
+    /// 本体の窓口（MainApp/Features/Koe/KoeLocalServer.swift と同じポート。同じ iPhone の中だけ）
+    static let serverPort = 47392
+    /// キーボード → 本体: 選んだモードは Darwin 通知の名前の後ろに ID を付けて送る（本体の KoeDarwin.modePrefix と同じ）
     static let modePrefix = "com.yasuya.koekb.mode."
     private static let cacheKey = "koe.keyboardShared"
     private static let chosenKey = "koe.keyboardMode"
     private static let chosenAtKey = "koe.keyboardModeAt"
+    private static let tokenKey = "koe.keyboardToken"
 
-    /// 本体が置いた中身。名前付きペーストボードは本体が終了すると消えるので、読めた分を手元にも残しておく
-    @MainActor static func shared() -> Shared {
-        if let s = UIPasteboard(name: UIPasteboard.Name(sharedPasteboard), create: false)?.string,
-           let v = try? JSONDecoder().decode(Shared.self, from: Data(s.utf8)) {
-            save(v)
-            let d = UserDefaults.standard
-            // 選んだモードが本体に届いた、または後から本体で別のモードが選ばれた
-            if d.string(forKey: chosenKey) == v.mode || (v.modeAt ?? .distantPast) > Date(timeIntervalSince1970: d.double(forKey: chosenAtKey)) {
-                d.removeObject(forKey: chosenKey)
-            }
-            return v
-        }
-        return cached() ?? Shared(history: [], modes: [], mode: nil)
+    /// 窓口の合言葉（このキーボードで一度だけ作る）
+    public static var token: String {
+        let d = UserDefaults.standard
+        if let t = d.string(forKey: tokenKey) { return t }
+        let t = String(UInt32.random(in: 1...UInt32.max))
+        d.set(t, forKey: tokenKey)
+        return t
     }
+
+    /// 合言葉を本体に渡す。中身を運べないので、com.yasuya.koekb.tok.<何ビット目>.<0 か 1> の 32 本の Darwin 通知で送る
+    public static func sendToken() {
+        guard let v = UInt32(token) else { return }
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        for i in 0..<32 {
+            let bit = (v >> UInt32(i)) & 1
+            CFNotificationCenterPostNotification(center, CFNotificationName("com.yasuya.koekb.tok.\(i).\(bit)" as CFString), nil, nil, true)
+        }
+    }
+
+    private static func fetch(_ path: String) async -> Data? {
+        guard let url = URL(string: "http://127.0.0.1:\(serverPort)\(path)?t=\(token)") else { return nil }
+        let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2)
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return data
+    }
+
+    /// 本体が置いた、キーボードから録った最後の結果
+    public static func fetchResult() async -> Result? {
+        guard let d = await fetch("/result") else { return nil }
+        return try? JSONDecoder().decode(Result.self, from: d)
+    }
+
+    /// 本体から履歴・モード一覧・いまのモードを取り直して手元に残す。本体が動いていなければ false（前に取った分を使う）
+    @MainActor @discardableResult public static func refresh() async -> Bool {
+        guard let d = await fetch("/shared"), var s = try? JSONDecoder().decode(Shared.self, from: d) else { return false }
+        // キーボードが入れたのに本体の履歴にまだ無い分（本体のいちばん新しいものより後）は残す
+        let newest = s.history.map(\.date).max() ?? .distantPast
+        let mine = (cached()?.history ?? []).filter { $0.date > newest }
+        s.history = Array((mine + s.history).prefix(30))
+        save(s)
+        let defaults = UserDefaults.standard
+        // 選んだモードが本体に届いた、または後から本体で別のモードが選ばれた
+        if defaults.string(forKey: chosenKey) == s.mode
+            || (s.modeAt ?? .distantPast) > Date(timeIntervalSince1970: defaults.double(forKey: chosenAtKey)) {
+            defaults.removeObject(forKey: chosenKey)
+        }
+        return true
+    }
+
+    /// 手元に残っている履歴（新しい順）
+    public static func history() -> [Item] { cached()?.history ?? [] }
+
+    /// 手元に残っているモード一覧
+    public static func modes() -> [Mode] { cached()?.modes ?? [] }
 
     /// いまのモード（キーボードで選んだものが本体に届くまではそちらを出す）。まだ何も分からなければ nil
-    @MainActor public static func currentMode() -> Mode? {
-        let s = shared()
-        guard let id = UserDefaults.standard.string(forKey: chosenKey) ?? s.mode else { return nil }
-        return s.modes.first { $0.id == id } ?? Mode(id: id, name: id == "auto" ? "おまかせ" : id)
+    public static func currentMode() -> Mode? {
+        let s = cached()
+        guard let id = UserDefaults.standard.string(forKey: chosenKey) ?? s?.mode else { return nil }
+        return s?.modes.first { $0.id == id } ?? Mode(id: id, name: id == "auto" ? "おまかせ" : id)
     }
 
-    @MainActor static func choose(_ m: Mode) {
+    static func choose(_ m: Mode) {
         UserDefaults.standard.set(m.id, forKey: chosenKey)
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: chosenAtKey)
         sendMode(m.id)
@@ -81,9 +126,9 @@ public enum KoeKeyboardStore {
                                              CFNotificationName((modePrefix + id) as CFString), nil, nil, true)
     }
 
-    /// koe の結果を入力欄に入れたときに覚えておく（本体の履歴が読めないときの予備）
+    /// koe の結果を入力欄に入れたときに覚えておく（本体の履歴が取れないときの予備）
     public static func remember(_ text: String) {
-        var s = cached() ?? Shared(history: [], modes: [], mode: nil)
+        var s = cached() ?? Shared(history: [], modes: [], mode: nil, modeAt: nil)
         s.history = [Item(text: text, date: Date())] + s.history.prefix(29)
         save(s)
     }
@@ -108,10 +153,8 @@ public enum KoePanel: Equatable {
 }
 
 /// KoeStyle のアイコンの図柄（左の音の波 → 右の文字の行）。アプリアイコン（1024 角の x 218〜796, y 322〜702）と同じ形
-public struct KoeStyleGlyph: Shape {
-    public init() {}
-
-    public func path(in rect: CGRect) -> Path {
+struct KoeStyleGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
         let s: CGFloat = min(rect.width / 578, rect.height / 380)
         let ox: CGFloat = rect.midX - 289 * s - 218 * s
         let oy: CGFloat = rect.midY - 190 * s - 322 * s
@@ -172,7 +215,13 @@ struct KoeBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
                 .buttonStyle(.plain)
             }
             iconButton("clock.arrow.circlepath", "履歴") {
-                variableStates.koePanel = .history(KoeKeyboardStore.shared().history)
+                variableStates.koePanel = .history(KoeKeyboardStore.history())
+                // 本体から最新の履歴を取り直す（取れたら一覧を入れ替える）
+                Task { @MainActor in
+                    if await KoeKeyboardStore.refresh(), case .history = variableStates.koePanel {
+                        variableStates.koePanel = .history(KoeKeyboardStore.history())
+                    }
+                }
             }
             iconButton("doc.on.clipboard", "ペースト") {
                 action.registerAction(.paste, variableStates: variableStates)
@@ -195,8 +244,8 @@ struct KoeBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
     private var modePill: some View {
         Button {
             KeyboardFeedback<Extension>.click()
-            let s = KoeKeyboardStore.shared()
-            variableStates.koePanel = .modes(s.modes.isEmpty ? [mode] : s.modes, selected: mode.id)
+            let modes = KoeKeyboardStore.modes()
+            variableStates.koePanel = .modes(modes.isEmpty ? [mode] : modes, selected: mode.id)
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "wand.and.stars")
@@ -237,9 +286,10 @@ struct KoeBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
             KeyboardFeedback<Extension>.click()
             // KeyboardViewController.openApp が受け取り、KoeStyle が待機中なら画面を切り替えずに録音 / 停止する。
             // 待機が切れていれば KoeStyle が開く（URL のモードで録音を始める）
-            var url = "azooKey://koe/record"
+            // t= は窓口の合言葉（本体が開くときに渡す）
+            var url = "azooKey://koe/record?t=\(KoeKeyboardStore.token)"
             if let id = variableStates.koeMode?.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
-                url += "?mode=\(id)"
+                url += "&mode=\(id)"
             }
             action.registerAction(.openApp(url), variableStates: variableStates)
         } label: {

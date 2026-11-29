@@ -25,6 +25,7 @@ enum KoeKeys {
     static let modeName = "koe.modeName"
     static let modes = "koe.modes"                   // 最後に koe-desk から取れたモード一覧（キーボードに渡す）
     static let modeAt = "koe.modeAt"                 // 本体でモードが最後に変わった時刻（キーボードに渡す）
+    static let keyboardToken = "koe.keyboardToken"   // キーボード用の窓口の合言葉（キーボードが作って渡してくる）
 
     nonisolated(unsafe) static let defaults: UserDefaults = UserDefaults(suiteName: appGroup) ?? .standard
 
@@ -39,6 +40,7 @@ enum KoeDarwin {
     static let toggle = "com.yasuya.koekb.toggle"                // キーボード → 本体: 録音 / 停止
     static let aliveIdle = "com.yasuya.koekb.alive.idle"         // 本体 → キーボード: 待機中（0.5 秒ごと）
     static let aliveRecording = "com.yasuya.koekb.alive.rec"     // 本体 → キーボード: 録音中（0.5 秒ごと）
+    static let aliveBusy = "com.yasuya.koekb.alive.busy"         // 本体 → キーボード: 送信中（PC の文字起こしを待っている。0.5 秒ごと）
     static let ended = "com.yasuya.koekb.ended"                  // 本体 → キーボード: 待機を終えた
     static let result = "com.yasuya.koekb.result"                // 本体 → キーボード: 結果をクリップボードに入れた
     static let resultMore = "com.yasuya.koekb.result.more"       // 同上。ただし次の録音・送信が続いているので、入れた後も待ち続ける
