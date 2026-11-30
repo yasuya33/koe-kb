@@ -28,8 +28,9 @@ jobs:
       - name: Build（署名なし）
         run: |
           start=$(date +%s)
+          # ビルド番号を実行ごとに上げる（同じ番号だと iPhone が入れ直しを同じ版とみなし、通知のアイコンなどを読み直さないことがある）
           xcodebuild build -project azooKey.xcodeproj -scheme MainApp -sdk iphoneos -configuration Release \
-            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || true
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} > build.log 2>&1 || true
           grep -E "error:|BUILD (SUCCEEDED|FAILED)|\*\* " build.log | head -80
           echo "ビルド時間: $(( $(date +%s) - start )) 秒"
           grep -q "BUILD SUCCEEDED" build.log
