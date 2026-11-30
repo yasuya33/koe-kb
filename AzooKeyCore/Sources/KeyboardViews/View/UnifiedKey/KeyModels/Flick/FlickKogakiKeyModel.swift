@@ -5,7 +5,8 @@ import SwiftUI
 
 struct FlickKogakiKeyModel<Extension: ApplicationSpecificKeyboardViewExtension>: UnifiedKeyModelProtocol {
     func pressActions(variableStates: VariableStates) -> [ActionType] {
-        // KoeStyle: iOS 標準と同じく、入力していないときは「^_^」（顔文字の候補が出る）、入力中は濁点・小文字の切り替え
+        // KoeStyle: iOS 標準と同じく、入力していないときは「^_^」、入力中は濁点・小文字の切り替え
+        // （iOS は顔文字の一覧が出るが、azooKey の辞書には無いので「^_^」が入るだけ）
         variableStates.resultModel.results.isEmpty ? [.input("^_^")] : [.changeCharacterType(.default)]
     }
     func longPressActions(variableStates _: VariableStates) -> LongpressActionType {

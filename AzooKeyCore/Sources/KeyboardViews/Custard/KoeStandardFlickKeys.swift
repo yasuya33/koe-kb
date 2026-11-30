@@ -36,18 +36,21 @@ extension CustardInterfaceCustomKey {
 }
 
 extension Custard {
-    /// 左の列を iOS 標準と同じにし、空白は入力中「次候補」にする（iOS と同じ）
+    /// 左の列を iOS 標準と同じにする
     /// - Parameters:
     ///   - modeKey: 切り替えキー（日本語では ABC、英字では ☆123、数字では あいう）
     ///   - needsGlobe: 地球儀キーが要る端末（ホームボタンのある iPhone）なら、絵文字の代わりに地球儀
-    func koeStandardFlick(modeKey: CustardInterfaceSystemKey, needsGlobe: Bool) -> Custard {
+    ///   - nextCandidate: 空白を入力中「次候補」にするか（日本語かなは iOS と同じく常に。英字・数字で常にすると単語の間に空白を入れられない）
+    func koeStandardFlick(modeKey: CustardInterfaceSystemKey, needsGlobe: Bool, nextCandidate: Bool) -> Custard {
         var custard = self
         var interface = custard.interface
         interface.keys[.gridFit(.init(x: 0, y: 0))] = .custom(.koeStandardNext)
         interface.keys[.gridFit(.init(x: 0, y: 1))] = .custom(.koeStandardUndo)
         interface.keys[.gridFit(.init(x: 0, y: 2))] = .system(modeKey)
         interface.keys[.gridFit(.init(x: 0, y: 3))] = needsGlobe ? .system(.changeKeyboard) : .custom(.koeStandardEmoji)
-        interface.keys[.gridFit(.init(x: 4, y: 1))] = .system(.nextCandidate)
+        if nextCandidate {
+            interface.keys[.gridFit(.init(x: 4, y: 1))] = .system(.nextCandidate)
+        }
         custard.interface = interface
         return custard
     }

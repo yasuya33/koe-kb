@@ -222,11 +222,11 @@ public struct KeyboardView<Extension: ApplicationSpecificKeyboardViewExtension>:
         switch tab {
         // KoeStyle: 左の列（→ / ↺ / 切り替え / 絵文字）と空白を iOS 標準と同じに。切り替えは ABC → ☆123 → あいう の順
         case .flick_hira:
-            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickJapanese, modeKey: .flickAbcTab))
+            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickJapanese, modeKey: .flickAbcTab, alwaysNextCandidate: true))
         case .flick_abc:
-            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickEnglish, modeKey: .flickStar123Tab))
+            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickEnglish, modeKey: .flickStar123Tab, alwaysNextCandidate: false))
         case .flick_numbersymbols:
-            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickNumberSymbols, modeKey: .flickHiraTab))
+            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickNumberSymbols, modeKey: .flickHiraTab, alwaysNextCandidate: false))
         case .qwerty_hira:
             CustomKeyboardView<Extension>(custard: .qwertyJapanese)
         case .qwerty_abc:
@@ -253,8 +253,9 @@ public struct KeyboardView<Extension: ApplicationSpecificKeyboardViewExtension>:
         }
     }
 
-    private func settingAppliedFlickCustard(_ custard: Custard, modeKey: CustardInterfaceSystemKey) -> Custard {
-        // 空白は「次候補」の設定に関係なく、入力中は「次候補」になる iOS と同じ動きにする
-        custard.koeStandardFlick(modeKey: modeKey, needsGlobe: SemiStaticStates.shared.needsInputModeSwitchKey)
+    private func settingAppliedFlickCustard(_ custard: Custard, modeKey: CustardInterfaceSystemKey, alwaysNextCandidate: Bool) -> Custard {
+        // 日本語かなの空白は iOS と同じく入力中「次候補」。英字・数字は「次候補キーを使う」の設定に従う
+        custard.koeStandardFlick(modeKey: modeKey, needsGlobe: SemiStaticStates.shared.needsInputModeSwitchKey,
+                                 nextCandidate: alwaysNextCandidate || Extension.SettingProvider.useNextCandidateKey)
     }
 }
