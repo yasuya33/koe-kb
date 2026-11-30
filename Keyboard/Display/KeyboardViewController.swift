@@ -572,6 +572,13 @@ final class KeyboardViewController: UIInputViewController {
     func openApp(scheme: String) {
         // koe: 本体が待機中なら、画面を切り替えずに録音 / 停止だけ伝える
         if self.koeHandleMic(scheme: scheme) { return }
+        // KoeStyle: iOS 標準と同じ「↺」キー（AzooKeyCore/.../Custard/KoeStandardFlickKeys.swift）。直前の変換を取り消す
+        if scheme.lowercased().hasSuffix("koe/undo") {
+            if let undo = Self.variableStates.koeUndoAction {
+                Self.action.registerAction(undo, variableStates: Self.variableStates)
+            }
+            return
+        }
         // 日本語のURLは使えないので、パーセントエンコーディングを適用する
         guard let encoded = scheme.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: encoded) else {

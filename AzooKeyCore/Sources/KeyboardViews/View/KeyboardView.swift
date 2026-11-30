@@ -220,12 +220,13 @@ public struct KeyboardView<Extension: ApplicationSpecificKeyboardViewExtension>:
     @MainActor @ViewBuilder
     func keyboardView(tab: KeyboardTab.ExistentialTab) -> some View {
         switch tab {
+        // KoeStyle: 左の列（→ / ↺ / 切り替え / 絵文字）と空白を iOS 標準と同じに。切り替えは ABC → ☆123 → あいう の順
         case .flick_hira:
-            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickJapanese))
+            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickJapanese, modeKey: .flickAbcTab))
         case .flick_abc:
-            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickEnglish))
+            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickEnglish, modeKey: .flickStar123Tab))
         case .flick_numbersymbols:
-            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickNumberSymbols))
+            CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickNumberSymbols, modeKey: .flickHiraTab))
         case .qwerty_hira:
             CustomKeyboardView<Extension>(custard: .qwertyJapanese)
         case .qwerty_abc:
@@ -252,13 +253,8 @@ public struct KeyboardView<Extension: ApplicationSpecificKeyboardViewExtension>:
         }
     }
 
-    private func settingAppliedFlickCustard(_ custard: Custard) -> Custard {
-        var custard = custard
-        if Extension.SettingProvider.useNextCandidateKey {
-            var interface = custard.interface
-            interface.keys[.gridFit(.init(x: 4, y: 1))] = .system(.nextCandidate)
-            custard.interface = interface
-        }
-        return custard
+    private func settingAppliedFlickCustard(_ custard: Custard, modeKey: CustardInterfaceSystemKey) -> Custard {
+        // 空白は「次候補」の設定に関係なく、入力中は「次候補」になる iOS と同じ動きにする
+        custard.koeStandardFlick(modeKey: modeKey, needsGlobe: SemiStaticStates.shared.needsInputModeSwitchKey)
     }
 }

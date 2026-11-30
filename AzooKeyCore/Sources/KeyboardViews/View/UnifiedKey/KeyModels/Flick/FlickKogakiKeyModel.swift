@@ -4,8 +4,9 @@ import KeyboardThemes
 import SwiftUI
 
 struct FlickKogakiKeyModel<Extension: ApplicationSpecificKeyboardViewExtension>: UnifiedKeyModelProtocol {
-    func pressActions(variableStates _: VariableStates) -> [ActionType] {
-        [.changeCharacterType(.default)]
+    func pressActions(variableStates: VariableStates) -> [ActionType] {
+        // KoeStyle: iOS 標準と同じく、入力していないときは「^_^」（顔文字の候補が出る）、入力中は濁点・小文字の切り替え
+        variableStates.resultModel.results.isEmpty ? [.input("^_^")] : [.changeCharacterType(.default)]
     }
     func longPressActions(variableStates _: VariableStates) -> LongpressActionType {
         .none
@@ -30,8 +31,8 @@ struct FlickKogakiKeyModel<Extension: ApplicationSpecificKeyboardViewExtension>:
             return 70 / s
         }
     }
-    func label<ThemeExtension>(width: CGFloat, theme _: ThemeData<ThemeExtension>, states _: VariableStates, color _: Color?) -> KeyLabel<Extension> where ThemeExtension: ApplicationSpecificKeyboardViewExtensionLayoutDependentDefaultThemeProvidable {
-        KeyLabel(.text("小ﾞﾟ"), width: width)
+    func label<ThemeExtension>(width: CGFloat, theme _: ThemeData<ThemeExtension>, states: VariableStates, color _: Color?) -> KeyLabel<Extension> where ThemeExtension: ApplicationSpecificKeyboardViewExtensionLayoutDependentDefaultThemeProvidable {
+        KeyLabel(.text(states.resultModel.results.isEmpty ? "^_^" : "小ﾞﾟ"), width: width)
     }
     func backgroundStyleWhenUnpressed<ThemeExtension>(states _: VariableStates, theme: ThemeData<ThemeExtension>) -> UnifiedKeyBackgroundStyleValue where ThemeExtension: ApplicationSpecificKeyboardViewExtensionLayoutDependentDefaultThemeProvidable {
         (theme.normalKeyFillColor.color, theme.normalKeyFillColor.blendMode)
