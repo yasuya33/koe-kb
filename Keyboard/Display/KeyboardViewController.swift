@@ -578,7 +578,7 @@ final class KeyboardViewController: UIInputViewController {
             if let undo = Self.variableStates.koeUndoAction {
                 // 削除キーの左フリック・コピー履歴の貼り付けを取り消す
                 Self.action.registerAction(undo, variableStates: Self.variableStates)
-            } else if let commit = koeLastCommit, Self.variableStates.resultModel.results.isEmpty,
+            } else if let commit = koeLastCommit, !Self.variableStates.koeHasCandidates,
                       self.textDocumentProxy.documentContextBeforeInput?.hasSuffix(commit.text) == true {
                 // 直前に確定した変換を消して、読みを入力中に戻す（候補からもう一度選べる）
                 koeLastCommit = nil

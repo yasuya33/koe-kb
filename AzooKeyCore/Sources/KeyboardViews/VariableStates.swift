@@ -195,6 +195,9 @@ public final class VariableStates: ObservableObject {
 
     @Published public var undoAction: UndoAction?
 
+    /// koe: 変換候補が出ている（入力中）か。「↺」で確定を戻すのは入力中でないときだけ
+    public var koeHasCandidates: Bool { !resultModel.results.isEmpty }
+
     /// koe: 「↺」キーで行う、直前の変換の取り消し（取り消せるものが無ければ nil）
     public var koeUndoAction: ActionType? {
         guard let undoAction, undoAction.textChangedCount == textChangedCount else { return nil }
