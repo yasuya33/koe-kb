@@ -52,7 +52,11 @@ public enum AzooKeyMessageProvider: ApplicationSpecificKeyboardViewMessageProvid
 
     public static var userDefaults: UserDefaults { UserDefaults(suiteName: SharedStore.appGroupKey)! }
 
-    public static var messages: [MessageData<MessageIdentifier>] {
+    /// KoeStyle: azooKey のお知らせ（Zenzai の紹介・新しい絵文字・データ更新のお願い）はキーボードにも本体にも出さない
+    public static var messages: [MessageData<MessageIdentifier>] { [] }
+
+    /// azooKey のお知らせ（本家との差分を小さく保つために残している。使っていない）
+    static var azooKeyMessages: [MessageData<MessageIdentifier>] {
         [
             MessageData(
                 id: .ver3_0_zenzai_introduction,

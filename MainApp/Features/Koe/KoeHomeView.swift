@@ -10,6 +10,7 @@ import UIKit
 import UserNotifications
 
 struct KoeHomeView: View {
+    @EnvironmentObject private var keyboardConfiguration: KeyboardConfigurationState  // 設定シートの入力方法の切り替えが使う
     @ObservedObject private var rec = KoeRecorder.shared
     @ObservedObject private var history = KoeHistory.shared
     @State private var configured = KoeSettings.isConfigured
@@ -51,8 +52,6 @@ struct KoeHomeView: View {
             .scrollIndicators(.hidden)
         }
         .background(KoeBackdrop(phase: rec.phase))
-        .toolbarBackground(KoeTheme.background, for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
         .animation(.spring(duration: 0.45), value: rec.phase)
         .animation(.spring(duration: 0.45), value: history.items.first)
         .onChange(of: history.items.first?.id) { expanded = false }
@@ -66,6 +65,7 @@ struct KoeHomeView: View {
             }
         }) {
             KoeSettingsSheet()
+                .environmentObject(keyboardConfiguration)
         }
         .sheet(isPresented: $showHistory) {
             KoeHistorySheet()

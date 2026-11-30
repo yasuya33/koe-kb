@@ -1,6 +1,6 @@
 //
 //  KoeSettingsSheet.swift
-//  koe: 右上のボタンから開く設定。最初に一度だけ・困ったときだけ触るもの（送り先・待機の時間・使い方・診断）をまとめた
+//  koe: 右上のボタンから開く設定。最初に一度だけ・困ったときだけ触るもの（送り先・入力方法・見た目・使い方・診断・ライセンス）をまとめた
 //
 
 import SwiftUI
@@ -20,9 +20,11 @@ struct KoeSettingsSheet: View {
         NavigationStack {
             Form {
                 serverSection
+                layoutSection
                 appearanceSection
                 guideSection
                 diagnosticsSection
+                licenseSection
             }
             .scrollContentBackground(.hidden)
             .background(KoeTheme.background.ignoresSafeArea())
@@ -96,6 +98,19 @@ struct KoeSettingsSheet: View {
         }
     }
 
+    // MARK: 入力方法（azooKey の設定のうち、画面に残すのはこれだけ）
+
+    private var layoutSection: some View {
+        Section("入力方法") {
+            LanguageLayoutSettingView(.japaneseKeyboardLayout, language: .japanese)
+                .padding(.vertical)
+                .listRowBackground(KoeTheme.surface)
+            LanguageLayoutSettingView(.englishKeyboardLayout, language: .english)
+                .padding(.vertical)
+                .listRowBackground(KoeTheme.surface)
+        }
+    }
+
     // MARK: 見た目
 
     private var appearanceSection: some View {
@@ -126,8 +141,32 @@ struct KoeSettingsSheet: View {
                         text: "設定 → アクセシビリティ → タッチ → 背面タップ →「KoeStyle で録音 / 停止」。結果はクリップボードと通知に届きます。")
             KoeGuideRow(symbol: "capsule.portrait", title: "Dynamic Island",
                         text: "長押しで停止・待機の終了ができます。ロック画面にも同じボタンが出ます。")
-            KoeGuideRow(symbol: "lock.open", title: "フルアクセス",
-                        text: "設定 → 一般 → キーボード → KoeStyle で「フルアクセスを許可」をオン。結果をクリップボードから入力欄に入れるのに使います。")
+            KoeGuideRow(symbol: "lock.open", title: "キーボードの追加とフルアクセス",
+                        text: "下のボタンで設定アプリを開き、「キーボード」で KoeStyle と「フルアクセスを許可」をオン。フルアクセスは結果を入力欄に入れるのに使います。")
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            } label: {
+                Label("設定アプリを開く", systemImage: "gear")
+            }
+            .tint(KoeTheme.idle)
+            .listRowBackground(KoeTheme.surface)
+        }
+    }
+
+    // MARK: ライセンス（azooKey は MIT。表記を残す義務がある）
+
+    private var licenseSection: some View {
+        Section {
+            FallbackLink("azooKey のライセンス（MIT License）", destination: "https://github.com/yasuya33/koe-kb/blob/main/LICENSE")
+                .listRowBackground(KoeTheme.surface)
+            NavigationLink("そのほかのオープンソースのライセンス") {
+                OpenSourceSoftwaresLicenseView()
+            }
+            .listRowBackground(KoeTheme.surface)
+        } footer: {
+            Text(verbatim: "キーボードと変換は azooKey（Copyright (c) 2020-2023 Keita Miwa (ensan)、MIT License）をもとにしています。")
         }
     }
 

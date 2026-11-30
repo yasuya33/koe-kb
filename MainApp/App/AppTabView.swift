@@ -1,61 +1,21 @@
 import SwiftUI
 
+/// KoeStyle: 本体アプリは「声」の画面だけ（azooKey の使い方・着せ替え・拡張・設定のタブは出さない。入力方法の切り替えは声の設定シートにある）
 struct AppTabView: View {
-    @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TabView(selection: $router.selectedTab) {
-            KoeHomeView()
-                .tabItem {
-                    AppTabItem(title: "声", systemImage: "mic.fill")
-                }
-                .tag(AppRouter.Tab.koe)
-            TipsHomeView()
-                .tabItem {
-                    AppTabItem(title: "使い方", systemImage: "lightbulb.fill")
-                }
-                .tag(AppRouter.Tab.tips)
-            ThemeHomeView()
-                .tabItem {
-                    AppTabItem(title: "着せ替え", systemImage: "photo")
-                }
-                .tag(AppRouter.Tab.theme)
-            CustomizationHomeView()
-                .tabItem {
-                    AppTabItem(title: "拡張", systemImage: "gearshape.2.fill")
-                }
-                .tag(AppRouter.Tab.customization)
-            SettingsHomeView()
-                .tabItem {
-                    AppTabItem(title: "設定", systemImage: "wrench.fill")
-                }
-                .tag(AppRouter.Tab.settings)
-        }
-        .onAppear {
-            KoeSettings.applyAppearance()
-            KoeHostReturn.shared.start()  // キーボードから開かれたときに、元のアプリへ戻れるように
-            KoeLocalServer.shared.start()  // キーボードが結果・履歴・モードを取りに来る窓口
-        }
-        // アプリを開いたときにキーボード用の待機を始め直す（iOS に止められていた場合など）
-        .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active {
-                Task { await KoeRecorder.shared.resumeStandbyIfWanted() }
+        KoeHomeView()
+            .onAppear {
+                KoeSettings.applyAppearance()
+                KoeHostReturn.shared.start()  // キーボードから開かれたときに、元のアプリへ戻れるように
+                KoeLocalServer.shared.start()  // キーボードが結果・履歴・モードを取りに来る窓口
             }
-        }
-    }
-}
-
-private struct AppTabItem: View {
-    let title: LocalizedStringKey
-    let systemImage: String
-
-    var body: some View {
-        VStack {
-            Image(systemName: systemImage)
-                .font(.system(size: 20, weight: .light))
-                .foregroundStyle(.systemGray2)
-            Text(title)
-        }
+            // アプリを開いたときにキーボード用の待機を始め直す（iOS に止められていた場合など）
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active {
+                    Task { await KoeRecorder.shared.resumeStandbyIfWanted() }
+                }
+            }
     }
 }
