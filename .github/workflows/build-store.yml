@@ -48,20 +48,26 @@ jobs:
           grep -q "BUILD SUCCEEDED" build.log
       - name: ビルド設定を確かめる（ID・コンパイルフラグ・entitlements・Info.plist の切り替え）
         run: |
-          xcodebuild -showBuildSettings -json -project azooKey.xcodeproj -scheme MainApp -sdk iphoneos -configuration Release \
-            -xcconfig "$XCCONFIG" -derivedDataPath "$DD" > settings.json 2> settings.err || { tail -30 settings.err; exit 1; }
+          # スキームが一覧に出すのは自分のターゲットだけ（埋め込む拡張は出ない）なので、本体とキーボードのスキームで 2 回取る。
+          # ウィジェットはスキームが無いので、次のステップで Info.plist を確かめる
+          for sc in MainApp Keyboard; do
+            xcodebuild -showBuildSettings -json -project azooKey.xcodeproj -scheme $sc -sdk iphoneos -configuration Release \
+              -xcconfig "$XCCONFIG" -derivedDataPath "$DD" > "settings-$sc.json" 2>> settings.err || { tail -30 settings.err; exit 1; }
+          done
           python3 - <<'PY'
           import json
-          s = {t["target"]: t["buildSettings"] for t in json.load(open("settings.json"))}
-          main, kb, wd = s["azooKey"], s["Keyboard"], s["KoeWidget"]
-          for name, t in (("azooKey", main), ("Keyboard", kb), ("KoeWidget", wd)):
+          s = {}
+          for f in ("settings-MainApp.json", "settings-Keyboard.json"):
+              s.update({t["target"]: t["buildSettings"] for t in json.load(open(f))})
+          print("targets:", sorted(s))
+          main, kb = s["azooKey"], s["Keyboard"]
+          for name, t in (("azooKey", main), ("Keyboard", kb)):
               print(name, {k: t.get(k) for k in ("PRODUCT_BUNDLE_IDENTIFIER", "KOE_APP_GROUP", "CODE_SIGN_ENTITLEMENTS",
                                                   "INFOPLIST_FILE", "SWIFT_ACTIVE_COMPILATION_CONDITIONS")})
           bid = main["PRODUCT_BUNDLE_IDENTIFIER"]
           assert bid != "com.yasuya.koekb", "ストア版なのに個人版の Bundle ID"
           assert kb["PRODUCT_BUNDLE_IDENTIFIER"] == bid + ".keyboard"
-          assert wd["PRODUCT_BUNDLE_IDENTIFIER"] == bid + ".widget"
-          for t in (main, kb, wd):
+          for t in (main, kb):
               assert t["CODE_SIGN_ENTITLEMENTS"] == "Config/Store.entitlements"
               assert t["KOE_APP_GROUP"].startswith("group.") and t["KOE_APP_GROUP"] != "group.com.yasuya.koekb"
               assert "KOE_STORE" in t["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].split()

@@ -14,8 +14,32 @@
 | `.github/workflows/build-ipa.yml` | GitHub Actions（macos-15・Xcode 26.3）で署名なしビルド → App Group の entitlements を付けて ad-hoc 署名 → `koe-kb.ipa` |
 
 - 名前・バンドル ID・App Group は koe 用（`com.yasuya.koekb`、`group.com.yasuya.koekb`）に変えた。無料 Apple ID では使えない Associated Domains（azooKey のカスタムキー共有用リンク）は外した。
-- 本家との差分を小さく保つため、azooKey 側のファイルの変更は最小限（タブバーの既定、キーボードのライフサイクルに 3 行、`action` と `variableStates` の private 外し、表示名・ID・entitlements、お知らせを空にする 1 行、本体のタブとチュートリアルを外す `AppRootView.swift`・`AppTabView.swift`）。
+- 本家との差分を小さく保つため、azooKey 側のファイルの変更は最小限（タブバーの既定、キーボードのライフサイクルに 3 行、`action` と `variableStates` の private 外し、表示名・ID・entitlements、お知らせを空にする 1 行、本体のタブとチュートリアルを外す `AppRootView.swift`・`AppTabView.swift`、ストア版のために `SharedStore` の ID を Info.plist から読む 2 行と `scripts/app-store-release.sh` の `-xcconfig`・Team ID）。
 - 本体アプリは「声」の画面だけ。azooKey の使い方・着せ替え・拡張・設定のタブ、初回のチュートリアル、キーボードと本体のお知らせ（`AzooKeyMessageProvider.messages` を空に）は出さない。azooKey の設定で触れるのは、声の設定シートの「入力方法」（日本語・英語のフリック / ローマ字）だけ。新しく入れた場合、ほかは既定になる。以前に azooKey の画面で変えた値（ライブ変換・Zenzai など）は残り、画面からは戻せない。azooKey の画面のコードは本家との差分を小さくするため消さずに残している（カスタムタブのファイルを開いたときの読み込み画面と、本家の UI テストも残っている。UI テストは消したタブを前提にしているので失敗する）。
+
+## 個人版とストア版（同じコードから 2 種類）
+- **個人版**（今までどおり、Sideloadly で入れる）: `build-ipa.yml`。`Config/Store.xcconfig` は読まない。
+- **ストア版**（App Store 向け、準備中）: `xcodebuild ... -xcconfig Config/Store.xcconfig` で作る。CI は `build-store.yml`（main と `store/**` への push、または手動）で、署名なしでビルドして次を確かめ、`koestyle-store-unsigned.ipa` を作る（署名が無いので、このままでは入れられない）。
+  - 非公開 API の文字列がどの実行ファイルにも無いこと
+  - Bundle ID・App Group・コンパイルフラグ
+  - キーボードの Info.plist に ATS の例外が無いこと
+- 署名と App Store Connect へのアップロードは、有料の Developer Program に登録してから `scripts/app-store-release.sh` で行う（`-xcconfig` は付くようにした。Team ID は `APP_STORE_TEAM_ID` で必ず渡す）。
+
+| 切り替わるもの | 個人版 | ストア版 | どこで |
+|---|---|---|---|
+| Bundle ID（本体 / `.keyboard` / `.widget`） | `com.yasuya.koekb` | 仮に `com.yasuya.koestyle`（未決定） | ビルド設定 `KOE_BUNDLE_ID`（pbxproj のプロジェクト設定と `Store.xcconfig`） |
+| App Group | `group.com.yasuya.koekb` | `group.$(KOE_BUNDLE_ID)` | `KOE_APP_GROUP`。Swift とパッケージは Info.plist の `KoeAppGroup` から読む（フラグ不要） |
+| 表示名 | KoeStyle | 仮に KoeStyle | `KOE_DISPLAY_NAME` → 3 つの Info.plist の `CFBundleDisplayName` |
+| entitlements | ターゲットごとの 3 ファイル | `Config/Store.entitlements`（中で `$(KOE_APP_GROUP)`） | `CODE_SIGN_ENTITLEMENTS` |
+| キーボードの Info.plist | `Keyboard/Info.plist` | `Keyboard/Info.store.plist`（`NSAllowsArbitraryLoads` なし） | `KOE_PLIST_SUFFIX`。2 つの差は ATS だけで、CI がずれを検査する |
+| コンパイルフラグ | なし | `KOE_STORE` | `KOE_SWIFT_CONDITIONS` → プロジェクト設定の `SWIFT_ACTIVE_COMPILATION_CONDITIONS`（本体・キーボード・ウィジェットに効く。パッケージには届かない） |
+| 元のアプリへ自動で戻る（`_UIRemoteKeyboards`） | あり | ファイルごと外す（`#if !KOE_STORE`） | `KoeHostReturn.swift` と呼び出し元 |
+| 本体 → キーボードの受け渡し | 127.0.0.1:47392 の窓口と、Darwin 通知の名前で渡す合言葉 | App Group の UserDefaults（`koe/result`・`koe/shared`）。窓口と合言葉は無し | `KoeLocalServer.swift`（`#if KOE_STORE` 側）、`KoeBar.swift` の `KoeKeyboardStore.groupDefaults` |
+| 録音 / 停止・モード・音量 | 値を Darwin 通知の名前に入れる | 値は App Group に書き、通知は合図だけ。本体は、キーボードが書いた時刻が新しいときだけ録音 / 停止する（ほかのアプリが同じ通知を送っても動かない） | `KoeRecorder.swift`・`KoeResultWatcher.swift` |
+
+- Darwin 通知の名前の頭は App Group の ID から作る（個人版は今と同じ `com.yasuya.koekb.*`）。個人版とストア版を同じ iPhone に入れても混線しない。
+- パッケージ（AzooKeyCore）はフラグを見ない。キーボードのターゲットがストア版のときだけ `KoeKeyboardStore.groupDefaults` を入れ、パッケージはその有無で受け渡しの方法を選ぶ。
+- **未確認:** App Group の受け渡しは実機で試せていない。無料 Apple ID では App Group が付かないので、有料登録後に TestFlight で確かめる。
 
 ## 入れ方（iPhone）
 1. GitHub Actions の「build-ipa」の最新の成功した実行から `koe-kb.ipa` を取る（`gh run download -n koe-kb-ipa -R yasuya33/koe-kb`、または実行ページの Artifacts）。
