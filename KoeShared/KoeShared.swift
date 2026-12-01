@@ -10,7 +10,11 @@ import Foundation
 /// 本体・キーボード・ウィジェットで共有する値（App Group の UserDefaults 経由）。
 /// キーボード側は azooKey の SharedStore.userDefaults（同じ App Group）で同じキーを読む
 enum KoeKeys {
-    static let appGroup = "group.com.yasuya.koekb"
+    /// 個人版とストア版で違うので、Info.plist の KoeAppGroup（ビルド設定 KOE_APP_GROUP）から読む（キーボード側は KoeKeyboardStore.appGroup）
+    static let appGroup: String = {
+        let g = Bundle.main.object(forInfoDictionaryKey: "KoeAppGroup") as? String ?? ""
+        return g.isEmpty ? "group.com.yasuya.koekb" : g
+    }()
     static let result = "koe.lastResult"          // 最後の結果（整形後）
     static let resultAt = "koe.lastResultAt"      // その時刻（1970 年からの秒）
     static let recording = "koe.recording"        // 本体が録音中か
@@ -24,6 +28,13 @@ enum KoeKeys {
     static let modes = "koe.modes"                   // 最後に koe-desk から取れたモード一覧（キーボードに渡す）
     static let modeAt = "koe.modeAt"                 // 本体でモードが最後に変わった時刻（キーボードに渡す）
     static let keyboardToken = "koe.keyboardToken"   // キーボード用の窓口の合言葉（キーボードが作って渡してくる）
+    // ストア版の受け渡し（App Group）。キーボード側（KoeResultWatcher.swift・KoeBar.swift）にも同じ名前がある
+    static let toggleAt = "koe.toggleAt"                 // キーボード → 本体: 録音 / 停止を押した時刻
+    static let keyboardModeReq = "koe.keyboardModeReq"   // キーボード → 本体: 選んだモードの ID
+    static let keyboardModeReqAt = "koe.keyboardModeReqAt"
+    static let level = "koe.level"                       // 本体 → キーボード: 録音中の声の大きさ（0〜7）
+    static let handoffResult = "koe/result"              // 本体 → キーボード: キーボードから録った最後の結果（JSON）
+    static let handoffShared = "koe/shared"              // 本体 → キーボード: 履歴・モード一覧・いまのモード（JSON）
 
     nonisolated(unsafe) static let defaults: UserDefaults = UserDefaults(suiteName: appGroup) ?? .standard
 
@@ -33,20 +44,24 @@ enum KoeKeys {
 }
 
 /// 本体とキーボードの合図（Darwin 通知）。App Group が付かない無料署名でもプロセスをまたいで届く。
-/// キーボードの Keyboard/Display/KoeResultWatcher.swift にも同じ名前がある
+/// キーボードの Keyboard/Display/KoeResultWatcher.swift にも同じ名前がある。
+/// 名前の頭は App Group の ID から作る（個人版は com.yasuya.koekb）。個人版とストア版を同じ iPhone に入れても混線しない
 enum KoeDarwin {
-    static let toggle = "com.yasuya.koekb.toggle"                // キーボード → 本体: 録音 / 停止
-    static let aliveIdle = "com.yasuya.koekb.alive.idle"         // 本体 → キーボード: 待機中（0.5 秒ごと）
-    static let aliveRecording = "com.yasuya.koekb.alive.rec"     // 本体 → キーボード: 録音中（0.5 秒ごと）
-    static let aliveBusy = "com.yasuya.koekb.alive.busy"         // 本体 → キーボード: 送信中（PC の文字起こしを待っている。0.5 秒ごと）
-    static let ended = "com.yasuya.koekb.ended"                  // 本体 → キーボード: 待機を終えた
-    static let result = "com.yasuya.koekb.result"                // 本体 → キーボード: 結果をクリップボードに入れた
-    static let resultMore = "com.yasuya.koekb.result.more"       // 同上。ただし次の録音・送信が続いているので、入れた後も待ち続ける
-    static let failed = "com.yasuya.koekb.failed"                // 本体 → キーボード: 失敗（入力しない）
-    static let modePrefix = "com.yasuya.koekb.mode."             // キーボード → 本体: モードを選んだ（名前の後ろがモードの ID）
+    static let prefix = KoeKeys.appGroup.hasPrefix("group.") ? String(KoeKeys.appGroup.dropFirst(6)) : KoeKeys.appGroup
+    static let toggle = prefix + ".toggle"                // キーボード → 本体: 録音 / 停止
+    static let aliveIdle = prefix + ".alive.idle"         // 本体 → キーボード: 待機中（0.5 秒ごと）
+    static let aliveRecording = prefix + ".alive.rec"     // 本体 → キーボード: 録音中（0.5 秒ごと）
+    static let aliveBusy = prefix + ".alive.busy"         // 本体 → キーボード: 送信中（PC の文字起こしを待っている。0.5 秒ごと）
+    static let ended = prefix + ".ended"                  // 本体 → キーボード: 待機を終えた
+    static let result = prefix + ".result"                // 本体 → キーボード: 結果をクリップボードに入れた
+    static let resultMore = prefix + ".result.more"       // 同上。ただし次の録音・送信が続いているので、入れた後も待ち続ける
+    static let failed = prefix + ".failed"                // 本体 → キーボード: 失敗（入力しない）
+    static let modePrefix = prefix + ".mode."             // キーボード → 本体: モードを選んだ（名前の後ろがモードの ID。個人版）
+    static let modeChanged = prefix + ".modeChanged"      // キーボード → 本体: モードを選んだ（ID は App Group の KoeKeys.keyboardModeReq。ストア版）
+    static let levelChanged = prefix + ".level"           // 本体 → キーボード: 声の大きさが変わった（値は App Group の KoeKeys.level。ストア版）
 
-    /// 本体 → キーボード: 録音中の声の大きさ（0〜7。中身を運べないので名前で段階を伝える。0.1 秒ごと）
-    static func level(_ n: Int) -> String { "com.yasuya.koekb.level.\(n)" }
+    /// 本体 → キーボード: 録音中の声の大きさ（0〜7。中身を運べないので名前で段階を伝える。0.1 秒ごと。個人版）
+    static func level(_ n: Int) -> String { "\(prefix).level.\(n)" }
 
     static func post(_ name: String) {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),

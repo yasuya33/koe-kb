@@ -42,10 +42,21 @@ public enum KoeKeyboardStore {
         public let at: Double
     }
 
+    /// App Group の ID。個人版とストア版で違うので、Info.plist の KoeAppGroup（ビルド設定 KOE_APP_GROUP）から読む（KoeShared の KoeKeys.appGroup と同じ）
+    public static let appGroup: String = {
+        let g = Bundle.main.object(forInfoDictionaryKey: "KoeAppGroup") as? String ?? ""
+        return g.isEmpty ? "group.com.yasuya.koekb" : g
+    }()
+    /// Darwin 通知の名前の頭（App Group の ID から "group." を除いたもの。個人版は com.yasuya.koekb）。個人版とストア版を同じ iPhone に入れても混線しない
+    public static let darwinPrefix = appGroup.hasPrefix("group.") ? String(appGroup.dropFirst(6)) : appGroup
+    /// ストア版: キーボードが起動時に App Group の UserDefaults を入れる。入っていれば窓口（ループバック）と合言葉を使わず、ここで受け渡す。
+    /// パッケージにはアプリのコンパイルフラグ（KOE_STORE）が届かないことがあるので、フラグではなくこの値で分ける
+    nonisolated(unsafe) public static var groupDefaults: UserDefaults?
+
     /// 本体の窓口（MainApp/Features/Koe/KoeLocalServer.swift と同じポート。同じ iPhone の中だけ）
     static let serverPort = 47392
     /// キーボード → 本体: 選んだモードは Darwin 通知の名前の後ろに ID を付けて送る（本体の KoeDarwin.modePrefix と同じ）
-    static let modePrefix = "com.yasuya.koekb.mode."
+    static let modePrefix = darwinPrefix + ".mode."
     private static let cacheKey = "koe.keyboardShared"
     private static let chosenKey = "koe.keyboardMode"
     private static let chosenAtKey = "koe.keyboardModeAt"
@@ -60,17 +71,19 @@ public enum KoeKeyboardStore {
         return t
     }
 
-    /// 合言葉を本体に渡す。中身を運べないので、com.yasuya.koekb.tok.<何ビット目>.<0 か 1> の 32 本の Darwin 通知で送る
+    /// 合言葉を本体に渡す。中身を運べないので、<darwinPrefix>.tok.<何ビット目>.<0 か 1> の 32 本の Darwin 通知で送る（ストア版は送らない）
     public static func sendToken() {
-        guard let v = UInt32(token) else { return }
+        guard groupDefaults == nil, let v = UInt32(token) else { return }
         let center = CFNotificationCenterGetDarwinNotifyCenter()
         for i in 0..<32 {
             let bit = (v >> UInt32(i)) & 1
-            CFNotificationCenterPostNotification(center, CFNotificationName("com.yasuya.koekb.tok.\(i).\(bit)" as CFString), nil, nil, true)
+            CFNotificationCenterPostNotification(center, CFNotificationName("\(darwinPrefix).tok.\(i).\(bit)" as CFString), nil, nil, true)
         }
     }
 
     private static func fetch(_ path: String) async -> Data? {
+        // ストア版: 本体が App Group に置いたもの（MainApp/Features/Koe/KoeLocalServer.swift の KOE_STORE 側と同じキー: koe/result・koe/shared）
+        if let g = groupDefaults { return g.data(forKey: "koe" + path) }
         guard let url = URL(string: "http://127.0.0.1:\(serverPort)\(path)?t=\(token)") else { return nil }
         let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2)
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
@@ -120,8 +133,15 @@ public enum KoeKeyboardStore {
 
     /// 選んだモードを本体に渡す（待機中ならすぐ反映される。録音を始めるときにも渡し直す）
     public static func sendMode(_ id: String) {
+        var name = modePrefix + id
+        if let g = groupDefaults {
+            // ストア版: 値は App Group に置き、通知は合図だけ（ほかのアプリが同じ名前の通知でモードを変えられないように）。キーは KoeShared の KoeKeys と同じ
+            g.set(id, forKey: "koe.keyboardModeReq")
+            g.set(Date().timeIntervalSince1970, forKey: "koe.keyboardModeReqAt")
+            name = darwinPrefix + ".modeChanged"
+        }
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-                                             CFNotificationName((modePrefix + id) as CFString), nil, nil, true)
+                                             CFNotificationName(name as CFString), nil, nil, true)
     }
 
     /// koe の結果を入力欄に入れたときに覚えておく（本体の履歴が取れないときの予備）

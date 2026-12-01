@@ -12,8 +12,9 @@ import SwiftUtils
 
 public enum SharedStore {
     @MainActor public static let userDefaults = UserDefaults(suiteName: Self.appGroupKey)!
-    public static let bundleName = "com.yasuya.koekb.keyboard"
-    public static let appGroupKey = "group.com.yasuya.koekb"
+    /// KoeStyle: 個人版とストア版で ID が違うので、本体の Bundle ID から作る（使うのは本体の「キーボードが入っているか」の確認だけ）
+    public static let bundleName = (Bundle.main.bundleIdentifier ?? "com.yasuya.koekb") + ".keyboard"
+    public static let appGroupKey = KoeKeyboardStore.appGroup
     /// App Group の共有フォルダ。無料署名で App Group が付かないと nil になり、起動時に落ちていた
     /// shortcut: 代用フォルダでは本体とキーボードで設定・カスタムタブが共有されない。App Group が付く署名にしたら不要
     public static var containerURL: URL {

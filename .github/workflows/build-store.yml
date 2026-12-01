@@ -1,0 +1,116 @@
+# koe-kb: ストア版（App Store に出す版）を署名なしでビルドして確かめる。個人版（Sideloadly 用）は build-ipa.yml で、こちらは個人版に触れない。
+# ストア版の設定は Config/Store.xcconfig（xcodebuild -xcconfig で上書き）。署名と App Store Connect へのアップロードは、
+# 有料の Apple Developer Program に登録してから scripts/app-store-release.sh で行う（まだ無い）
+name: build-store
+on:
+  push:
+    branches: [main, 'store/**']
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      XCCONFIG: Config/Store.xcconfig
+      DD: build/DerivedData
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - name: キーボードの Info.plist がずれていないか（ストア版は個人版から ATS の例外を除いただけ）
+        run: |
+          cp Keyboard/Info.plist "$RUNNER_TEMP/personal.plist"
+          plutil -remove NSAppTransportSecurity "$RUNNER_TEMP/personal.plist"
+          plutil -convert xml1 -o "$RUNNER_TEMP/a.xml" "$RUNNER_TEMP/personal.plist"
+          plutil -convert xml1 -o "$RUNNER_TEMP/b.xml" Keyboard/Info.store.plist
+          diff "$RUNNER_TEMP/a.xml" "$RUNNER_TEMP/b.xml"
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+      - name: Cache DerivedData
+        uses: actions/cache@v5
+        with:
+          path: build/DerivedData
+          key: ${{ runner.os }}-${{ runner.arch }}-xcode-26.3-koe-store-${{ hashFiles('**/project.pbxproj', '**/Package.swift', '**/Package.resolved', 'Config/**') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-xcode-26.3-koe-store-
+      - name: Build（署名なし・ストア版）
+        run: |
+          start=$(date +%s)
+          xcodebuild build -project azooKey.xcodeproj -scheme MainApp -sdk iphoneos -configuration Release \
+            -xcconfig "$XCCONFIG" -derivedDataPath "$DD" \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} > build.log 2>&1 || true
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)|\*\* " build.log | head -80
+          echo "ビルド時間: $(( $(date +%s) - start )) 秒"
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: ビルド設定を確かめる（ID・コンパイルフラグ・entitlements・Info.plist の切り替え）
+        run: |
+          xcodebuild -showBuildSettings -json -project azooKey.xcodeproj -scheme MainApp -sdk iphoneos -configuration Release \
+            -xcconfig "$XCCONFIG" -derivedDataPath "$DD" > settings.json 2> settings.err || { tail -30 settings.err; exit 1; }
+          python3 - <<'PY'
+          import json
+          s = {t["target"]: t["buildSettings"] for t in json.load(open("settings.json"))}
+          main, kb, wd = s["azooKey"], s["Keyboard"], s["KoeWidget"]
+          for name, t in (("azooKey", main), ("Keyboard", kb), ("KoeWidget", wd)):
+              print(name, {k: t.get(k) for k in ("PRODUCT_BUNDLE_IDENTIFIER", "KOE_APP_GROUP", "CODE_SIGN_ENTITLEMENTS",
+                                                  "INFOPLIST_FILE", "SWIFT_ACTIVE_COMPILATION_CONDITIONS")})
+          bid = main["PRODUCT_BUNDLE_IDENTIFIER"]
+          assert bid != "com.yasuya.koekb", "ストア版なのに個人版の Bundle ID"
+          assert kb["PRODUCT_BUNDLE_IDENTIFIER"] == bid + ".keyboard"
+          assert wd["PRODUCT_BUNDLE_IDENTIFIER"] == bid + ".widget"
+          for t in (main, kb, wd):
+              assert t["CODE_SIGN_ENTITLEMENTS"] == "Config/Store.entitlements"
+              assert t["KOE_APP_GROUP"].startswith("group.") and t["KOE_APP_GROUP"] != "group.com.yasuya.koekb"
+              assert "KOE_STORE" in t["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].split()
+          assert "KOE_APP" in main["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].split(), "本体の KOE_APP が消えた"
+          assert kb["INFOPLIST_FILE"] == "Keyboard/Info.store.plist"
+          print("OK")
+          PY
+      - name: できたアプリを確かめる（非公開 API の文字列・Info.plist）
+        run: |
+          APP="$DD/Build/Products/Release-iphoneos/azooKey.app"
+          test -d "$APP"; ls "$APP/PlugIns"
+          pb() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist"; }
+          KB="$APP/PlugIns/Keyboard.appex"; WD="$APP/PlugIns/KoeWidget.appex"
+          BID=$(pb "$APP" CFBundleIdentifier); GROUP=$(pb "$APP" KoeAppGroup)
+          echo "Bundle ID: $BID / App Group: $GROUP / 表示名: $(pb "$APP" CFBundleDisplayName)"
+          test "$(pb "$KB" CFBundleIdentifier)" = "$BID.keyboard"
+          test "$(pb "$WD" CFBundleIdentifier)" = "$BID.widget"
+          test "$(pb "$KB" KoeAppGroup)" = "$GROUP"; test "$(pb "$WD" KoeAppGroup)" = "$GROUP"
+          if pb "$KB" NSAppTransportSecurity 2>/dev/null; then echo "キーボードに ATS の例外が残っている"; exit 1; fi
+          # 非公開 API（MainApp/Features/Koe/KoeHostReturn.swift）の文字列が、どの実行ファイルにも無いこと
+          found=0; machos=0
+          while IFS= read -r -d '' f; do
+            case "$(file -b "$f")" in *Mach-O*) ;; *) continue ;; esac
+            machos=$((machos + 1))
+            if strings -a "$f" | grep -E '_UIRemoteKeyboards|sharedRemoteKeyboards|sourceBundleIdentifier'; then
+              echo "非公開 API の文字列が残っている: $f"; found=1
+            fi
+          done < <(find "$APP" -type f -print0)
+          echo "調べた実行ファイル: $machos 個"
+          test "$machos" -ge 3
+          test "$found" = 0
+          # 検査が Swift の文字列を見つけられることの確認（ストア版の本体だけが使うキー。grep -q を直接つなぐと pipefail で落ちうるので一度ファイルに）
+          strings -a "$APP/azooKey" > main-strings.txt
+          grep -q 'koe.keyboardModeReqAt' main-strings.txt
+          # entitlements は署名するときに付く（署名なしのビルドでは付かない）。ここでは中身だけ出しておく
+          find "$DD/Build/Intermediates.noindex" -name '*.xcent' -print -exec cat {} \; 2>/dev/null | head -40 || true
+      - name: 署名なしの .ipa にまとめる（このままでは入れられない。中身の確認用）
+        run: |
+          mkdir Payload && cp -R "$DD/Build/Products/Release-iphoneos/azooKey.app" Payload/ && zip -qry koestyle-store-unsigned.ipa Payload
+          ls -la koestyle-store-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: koestyle-store-unsigned-ipa
+          path: koestyle-store-unsigned.ipa
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: store-build-log
+          path: |
+            build.log
+            settings.err

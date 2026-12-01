@@ -50,10 +50,11 @@ enum KoeSettings {
         return true
     }
 
-    static func setMode(id: String, name: String) {
+    @MainActor static func setMode(id: String, name: String) {
         KoeKeys.defaults.set(id, forKey: KoeKeys.mode)
         KoeKeys.defaults.set(name, forKey: KoeKeys.modeName)
         KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.modeAt)
+        KoeLocalServer.shared.publishShared()  // ストア版: キーボードに App Group で渡す（個人版は何もしない）
     }
 
     static func transcribeURL() -> URL? {
@@ -118,6 +119,7 @@ enum KoeSettings {
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let st = try? JSONDecoder().decode(State.self, from: data) else { return [] }
         if let d = try? JSONEncoder().encode(st.modes) { KoeKeys.defaults.set(d, forKey: KoeKeys.modes) }
+        await KoeLocalServer.shared.publishShared()  // ストア版: キーボードに App Group で渡す（個人版は何もしない）
         return st.modes
     }
 }

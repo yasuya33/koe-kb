@@ -4,8 +4,10 @@
 //  iOS に公式の方法が無いので、UIKit の非公開オブジェクト _UIRemoteKeyboards の currentState.sourceBundleIdentifier から
 //  元のアプリを知り、そのアプリの URL スキームで開き直す（OpenWhispr と同じ方法。2026-09 時点で iOS 26 で動作報告あり）。
 //  shortcut: 非公開 API なので iOS の更新で読めなくなりうる。読めない・URL スキームが分からないアプリでは戻らず、今までどおり「◀」で戻ってもらう
+//  ストア版（KOE_STORE）ではファイルごと外す: 実行時に呼ばないだけでは、非公開のクラス名の文字列がバイナリに残り、審査の検査で見つかりうる
 //
 
+#if !KOE_STORE
 import Foundation
 import UIKit
 
@@ -93,3 +95,4 @@ final class KoeHostReturn: NSObject {
         "com.agiletortoise.Drafts5": "drafts://",
     ]
 }
+#endif

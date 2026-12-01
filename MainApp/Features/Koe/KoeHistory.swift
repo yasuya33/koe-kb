@@ -118,6 +118,7 @@ final class KoeHistory: ObservableObject {
     }
 
     private func save() {
+        KoeLocalServer.shared.publishShared()  // ストア版: キーボードの履歴を App Group で置き直す（個人版は何もしない）
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             // 画面ロック中に結果が届いても書けるように「最初のロック解除まで」の保護にする

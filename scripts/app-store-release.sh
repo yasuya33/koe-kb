@@ -9,7 +9,10 @@ readonly REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PROJECT_PATH="${APP_STORE_PROJECT:-${REPO_ROOT}/azooKey.xcodeproj}"
 SCHEME="${APP_STORE_SCHEME:-MainApp}"
 CONFIGURATION="${APP_STORE_CONFIGURATION:-Release}"
-TEAM_ID="${APP_STORE_TEAM_ID:-9S3UXHYP65}"
+# KoeStyle: 既定値だった azooKey の Team ID は外した（自分の Team ID を APP_STORE_TEAM_ID か --team-id で必ず渡す）
+TEAM_ID="${APP_STORE_TEAM_ID:-}"
+# KoeStyle: ストア版の設定（Bundle ID・App Group・KOE_STORE など）。個人版はこのスクリプトを使わない
+XCCONFIG="${APP_STORE_XCCONFIG:-${REPO_ROOT}/Config/Store.xcconfig}"
 OUTPUT_ROOT="${APP_STORE_OUTPUT_DIR:-${REPO_ROOT}/build/app-store}"
 BUILD_NUMBER="${BUILD_NUMBER:-}"
 MARKETING_VERSION="${MARKETING_VERSION:-}"
@@ -168,7 +171,8 @@ OUTPUT_ROOT="$(make_absolute "${OUTPUT_ROOT}")"
 [[ -d "${PROJECT_PATH}" ]] || fail "Xcodeプロジェクトが見つかりません: ${PROJECT_PATH}"
 [[ -f "${PROJECT_PATH}/xcshareddata/xcschemes/${SCHEME}.xcscheme" ]] \
     || fail "共有スキームが見つかりません: ${SCHEME}"
-[[ -n "${TEAM_ID}" ]] || fail "Developer Team IDが空です"
+[[ -n "${TEAM_ID}" ]] || fail "Developer Team IDが空です（APP_STORE_TEAM_ID か --team-id で指定してください）"
+[[ -f "${XCCONFIG}" ]] || fail "ストア版の設定が見つかりません: ${XCCONFIG}"
 
 command -v /usr/bin/xcodebuild >/dev/null 2>&1 || fail "xcodebuildが見つかりません"
 command -v /usr/bin/plutil >/dev/null 2>&1 || fail "plutilが見つかりません"
@@ -231,6 +235,7 @@ log "Mode: ${ACTION}"
 log "Project: ${PROJECT_PATH}"
 log "Scheme: ${SCHEME} (${CONFIGURATION})"
 log "Team: ${TEAM_ID}"
+log "xcconfig: ${XCCONFIG}"
 log "Archive: ${ARCHIVE_PATH}"
 if [[ -n "${BUILD_NUMBER}" ]]; then
     log "Build number override: ${BUILD_NUMBER}"
@@ -253,6 +258,7 @@ if [[ "${ACTION}" != "upload-only" ]]; then
         -destination "generic/platform=iOS"
         -derivedDataPath "${DERIVED_DATA_PATH}"
         -archivePath "${ARCHIVE_PATH}"
+        -xcconfig "${XCCONFIG}"
         -hideShellScriptEnvironment
     )
     ARCHIVE_COMMAND+=("${AUTHENTICATION_ARGS[@]}")

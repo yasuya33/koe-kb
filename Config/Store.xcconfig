@@ -1,0 +1,22 @@
+// KoeStyle のストア版（App Store に出す版）の設定。個人版（Sideloadly で入れる版）はこのファイルを読まない。
+// 使い方: xcodebuild ... -xcconfig Config/Store.xcconfig
+//   （.github/workflows/build-store.yml と scripts/app-store-release.sh が付ける）
+// 個人版の値は azooKey.xcodeproj のプロジェクト設定（KOE_BUNDLE_ID など）にあり、ここで上書きする。
+// -xcconfig は全ターゲット（Swift パッケージも）に効くので、ここでは KOE_* の変数と、本体・拡張にしか効かない設定だけを書く。
+
+// 仮の値（未決定）。決まったらこの 3 行だけ直す。最初のアップロードの後は Bundle ID を変えられない。
+// キーボードは $(KOE_BUNDLE_ID).keyboard、ウィジェットは $(KOE_BUNDLE_ID).widget になる
+KOE_BUNDLE_ID = com.yasuya.koestyle
+KOE_APP_GROUP = group.$(KOE_BUNDLE_ID)
+KOE_DISPLAY_NAME = KoeStyle
+
+// コンパイルフラグ（プロジェクト設定の SWIFT_ACTIVE_COMPILATION_CONDITIONS に足される。パッケージには届かない）:
+// 非公開 API（KoeHostReturn）とループバックの窓口（KoeLocalServer）を外し、キーボードとの受け渡しを App Group にする
+KOE_SWIFT_CONDITIONS = KOE_STORE
+
+// キーボードの Info.plist を Keyboard/Info.store.plist に替える（ATS の例外 NSAllowsArbitraryLoads が無い）
+KOE_PLIST_SUFFIX = .store
+
+// entitlements は本体・キーボード・ウィジェットで共通（App Group だけ。中で $(KOE_APP_GROUP) を使う）。
+// Swift パッケージは静的ライブラリ（.dynamic なし）なので、entitlements を付けて署名されるのはこの 3 つだけ
+CODE_SIGN_ENTITLEMENTS = Config/Store.entitlements

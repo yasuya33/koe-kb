@@ -10,7 +10,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>KoeStyle</string>
+	<string>$(KOE_DISPLAY_NAME)</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -168,5 +168,7 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>KoeAppGroup</key>
+	<string>$(KOE_APP_GROUP)</string>
 </dict>
 </plist>

@@ -17,18 +17,22 @@ private enum KoeKeyboardKeys {
     static let resultAt = "koe.lastResultAt"
     static let pendingSince = "koe.pendingSince"
     static let sessionAlive = "koe.sessionAlive"
+    static let toggleAt = "koe.toggleAt"  // ストア版: 録音 / 停止を押した時刻（本体はこれが新しいときだけ動く）
+    static let level = "koe.level"        // ストア版: 録音中の声の大きさ（0〜7）
 }
 
-/// 本体（KoeShared/KoeShared.swift の KoeDarwin）と同じ Darwin 通知の名前
+/// 本体（KoeShared/KoeShared.swift の KoeDarwin）と同じ Darwin 通知の名前（頭は App Group の ID から作る。個人版は com.yasuya.koekb）
 private enum KoeKeyboardDarwin {
-    static let toggle = "com.yasuya.koekb.toggle"
-    static let aliveIdle = "com.yasuya.koekb.alive.idle"
-    static let aliveRecording = "com.yasuya.koekb.alive.rec"
-    static let aliveBusy = "com.yasuya.koekb.alive.busy"
-    static let ended = "com.yasuya.koekb.ended"
-    static let result = "com.yasuya.koekb.result"
-    static let resultMore = "com.yasuya.koekb.result.more"
-    static let failed = "com.yasuya.koekb.failed"
+    static let prefix = KoeKeyboardStore.darwinPrefix
+    static let toggle = prefix + ".toggle"
+    static let aliveIdle = prefix + ".alive.idle"
+    static let aliveRecording = prefix + ".alive.rec"
+    static let aliveBusy = prefix + ".alive.busy"
+    static let ended = prefix + ".ended"
+    static let result = prefix + ".result"
+    static let resultMore = prefix + ".result.more"
+    static let failed = prefix + ".failed"
+    static let levelChanged = prefix + ".level"  // ストア版（個人版は .level.<0-7>）
 }
 
 /// Darwin 通知で知った本体の状態（このキーボードのプロセスの中だけ）
@@ -68,6 +72,9 @@ extension KeyboardViewController {
         let wasRecording = koeAppRecording
         if wasRecording { koeStoppedAt = now }
         koeAppRecording.toggle()  // 次の生存の合図で本当の状態に戻る
+        #if KOE_STORE
+        koeDefaults.set(now, forKey: KoeKeyboardKeys.toggleAt)  // 本体は合図だけでは動かず、この時刻を確かめる
+        #endif
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                              CFNotificationName(KoeKeyboardDarwin.toggle as CFString), nil, nil, true)
         // 画面が切り替わらないので、始めたか止めたかを振動で伝える（録音開始は強め）
@@ -76,6 +83,10 @@ extension KeyboardViewController {
     }
 
     func koeStartWatching() {
+        #if KOE_STORE
+        // ストア版: 窓口（ループバック）と合言葉を使わず、App Group で受け渡す（パッケージ側はこの値で分ける）
+        KoeKeyboardStore.groupDefaults = koeDefaults
+        #endif
         koeCurrent = self
         koeWatchOwner = self
         Self.koeObserveDarwin()
@@ -142,6 +153,16 @@ extension KeyboardViewController {
         guard !koeObserving else { return }
         koeObserving = true
         let center = CFNotificationCenterGetDarwinNotifyCenter()
+        #if KOE_STORE
+        // 録音中の声の大きさ。ストア版は値を App Group から読む（通知は合図だけ）
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            Task { @MainActor in
+                let n = SharedStore.userDefaults.integer(forKey: KoeKeyboardKeys.level)
+                let meter = KoeLevelMeter.shared
+                meter.levels = Array((meter.levels + [Double(n) / 7]).suffix(16))
+            }
+        }, KoeKeyboardDarwin.levelChanged as CFString, nil, .deliverImmediately)
+        #else
         // 録音中の声の大きさ。中身を運べないので、0〜7 の段階を通知の名前の最後の数字で受け取る
         for n in 0..<8 {
             CFNotificationCenterAddObserver(center, nil, { _, _, name, _, _ in
@@ -150,8 +171,9 @@ extension KeyboardViewController {
                     let meter = KoeLevelMeter.shared
                     meter.levels = Array((meter.levels + [Double(n) / 7]).suffix(16))
                 }
-            }, "com.yasuya.koekb.level.\(n)" as CFString, nil, .deliverImmediately)
+            }, "\(KoeKeyboardDarwin.prefix).level.\(n)" as CFString, nil, .deliverImmediately)
         }
+        #endif
         CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
             Task { @MainActor in koeLastAlive = Date().timeIntervalSince1970; koeAppRecording = false; koeAppBusy = false }
         }, KoeKeyboardDarwin.aliveIdle as CFString, nil, .deliverImmediately)

@@ -5,9 +5,35 @@
 //  そこで、キーボードが文字起こしの結果・履歴・モード一覧をここへ取りに来る。
 //  ほかのアプリに読まれないよう、キーボードが作った合言葉が合うときだけ答える
 //  （合言葉は、キーボードのマイクで本体が開くときの URL の t= か、Darwin 通知の名前で 1 ビットずつ届く）
+//  ストア版（KOE_STORE）は窓口を開かず、App Group に置く（下の #if 側）
 //
 
 import Foundation
+
+#if KOE_STORE
+/// ストア版: ループバックの窓口は開かない（合言葉が Darwin 通知の名前で流れるので、ほかのアプリにも読まれうる）。
+/// キーボードに渡すもの（結果・履歴・モード一覧）は App Group の UserDefaults に置き、キーボードは合図（Darwin 通知）を受けて
+/// KoeKeyboardStore.groupDefaults から読む（AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/KoeBar.swift）
+@MainActor
+final class KoeLocalServer {
+    static let shared = KoeLocalServer()
+
+    func start() {
+        publishShared()
+    }
+
+    /// キーボードから録った結果を置く（形は個人版の /result と同じ）
+    func setResult(_ text: String) {
+        let r: [String: Any] = ["text": text, "at": Date().timeIntervalSince1970]
+        KoeKeys.defaults.set(try? JSONSerialization.data(withJSONObject: r), forKey: KoeKeys.handoffResult)
+    }
+
+    /// 履歴・モード一覧・いまのモードを置き直す（変わるたびに呼ぶ。個人版の /shared と同じ形）
+    func publishShared() {
+        KoeKeys.defaults.set(KoeHistory.shared.sharedJSON(), forKey: KoeKeys.handoffShared)
+    }
+}
+#else
 import Network
 
 @MainActor
@@ -55,6 +81,9 @@ final class KoeLocalServer {
         lastResult = (text, Date().timeIntervalSince1970)
     }
 
+    /// 個人版はキーボードが /shared を取りに来るので、置き直すものは無い
+    func publishShared() {}
+
     private func serve(_ conn: NWConnection) {
         conn.start(queue: .main)
         conn.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, _ in
@@ -100,7 +129,7 @@ final class KoeLocalServer {
                     let p = raw.split(separator: ".")
                     guard p.count >= 2, let i = Int(p[p.count - 2]), let b = Int(p[p.count - 1]) else { return }
                     Task { @MainActor in KoeLocalServer.shared.gotTokenBit(i, b) }
-                }, "com.yasuya.koekb.tok.\(i).\(b)" as CFString, nil, .deliverImmediately)
+                }, "\(KoeDarwin.prefix).tok.\(i).\(b)" as CFString, nil, .deliverImmediately)
             }
         }
     }
@@ -120,3 +149,4 @@ final class KoeLocalServer {
         }
     }
 }
+#endif

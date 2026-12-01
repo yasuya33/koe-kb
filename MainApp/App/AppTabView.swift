@@ -8,8 +8,10 @@ struct AppTabView: View {
         KoeHomeView()
             .onAppear {
                 KoeSettings.applyAppearance()
-                KoeHostReturn.shared.start()  // キーボードから開かれたときに、元のアプリへ戻れるように
-                KoeLocalServer.shared.start()  // キーボードが結果・履歴・モードを取りに来る窓口
+                #if !KOE_STORE
+                KoeHostReturn.shared.start()  // キーボードから開かれたときに、元のアプリへ戻れるように（非公開 API。ストア版には無い）
+                #endif
+                KoeLocalServer.shared.start()  // キーボードが結果・履歴・モードを取りに来る窓口（ストア版は App Group に置く）
             }
             // アプリを開いたときにキーボード用の待機を始め直す（iOS に止められていた場合など）
             .onChange(of: scenePhase, initial: true) { _, phase in

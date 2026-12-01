@@ -141,7 +141,13 @@ final class KoeRecorder: ObservableObject {
         }
         // キーボードからの「録音 / 停止」。Darwin 通知は App Group が無い署名（無料 Apple ID）でも届く
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
-            Task { @MainActor in KoeRecorder.shared.keyboardToggled() }
+            Task { @MainActor in
+                #if KOE_STORE
+                // ストア版: 合図だけでは動かない。キーボードが App Group に書いた時刻が新しいときだけ（ほかのアプリが同じ名前の通知を送っても録音させない）
+                guard await KoeRecorder.shared.freshFromKeyboard(KoeKeys.toggleAt) else { return }
+                #endif
+                KoeRecorder.shared.keyboardToggled()
+            }
         }, KoeDarwin.toggle as CFString, nil, .deliverImmediately)
         observeKeyboardModes()
         let nc = NotificationCenter.default
@@ -200,8 +206,19 @@ final class KoeRecorder: ObservableObject {
     private var observedModes: Set<String> = []
 
     /// キーボードの上の段でモードを選んだ合図を受ける。待機中（バックグラウンド）はペーストボードを読めないので、
-    /// モードごとに「com.yasuya.koekb.mode.<ID>」という名前の Darwin 通知を待つ（一覧が増えたら呼び直す）
+    /// モードごとに「<KoeDarwin.prefix>.mode.<ID>」という名前の Darwin 通知を待つ（一覧が増えたら呼び直す）。
+    /// ストア版は合図 1 本（modeChanged）を待ち、ID は App Group から読む
     func observeKeyboardModes() {
+        #if KOE_STORE
+        guard observedModes.insert(KoeDarwin.modeChanged).inserted else { return }
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            Task { @MainActor in
+                guard await KoeRecorder.shared.freshFromKeyboard(KoeKeys.keyboardModeReqAt),
+                      let id = KoeKeys.defaults.string(forKey: KoeKeys.keyboardModeReq) else { return }
+                KoeRecorder.shared.setModeFromKeyboard(id)
+            }
+        }, KoeDarwin.modeChanged as CFString, nil, .deliverImmediately)
+        #else
         for m in KoeSettings.cachedModes where !observedModes.contains(m.id) {
             observedModes.insert(m.id)
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, name, _, _ in
@@ -210,7 +227,26 @@ final class KoeRecorder: ObservableObject {
                 Task { @MainActor in KoeRecorder.shared.setModeFromKeyboard(id) }
             }, (KoeDarwin.modePrefix + m.id) as CFString, nil, .deliverImmediately)
         }
+        #endif
     }
+
+    #if KOE_STORE
+    private var consumedAt: [String: Double] = [:]
+
+    /// ストア版: キーボードが App Group に書いた時刻（key）が、前に使ったものより新しく 3 秒以内なら true（一度使った時刻は二度使わない）。
+    /// 合図（Darwin 通知）が UserDefaults の値より先に届くことがあるので、0.5 秒まで待つ
+    func freshFromKeyboard(_ key: String) async -> Bool {
+        for _ in 0..<6 {
+            let at = KoeKeys.defaults.double(forKey: key)
+            if at > consumedAt[key, default: 0], Date().timeIntervalSince1970 - at < 3 {
+                consumedAt[key] = at
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+    #endif
 
     /// 録音中の録音がキーボードから始めたものか（画面に「◀ で戻って話せます」と出す）
     var recordingFromKeyboard: Bool { isRecording && captureFromKeyboard }
@@ -292,7 +328,16 @@ final class KoeRecorder: ObservableObject {
                     if KoeKeys.groupAvailable { KoeKeys.defaults.set(now.timeIntervalSince1970, forKey: KoeKeys.sessionAlive) }
                 }
                 // キーボードの上の段に、録音中の声の大きさを出す
-                if self.isRecording { KoeDarwin.post(KoeDarwin.level(min(7, Int(self.audioLevel * 8)))) }
+                if self.isRecording {
+                    let n = min(7, Int(self.audioLevel * 8))
+                    #if KOE_STORE
+                    // ストア版: 値は App Group に置き、通知は合図だけ（声の大きさを通知の名前でほかのアプリに見せない）
+                    KoeKeys.defaults.set(n, forKey: KoeKeys.level)
+                    KoeDarwin.post(KoeDarwin.levelChanged)
+                    #else
+                    KoeDarwin.post(KoeDarwin.level(n))
+                    #endif
+                }
                 // 止め忘れ（経路の変化で録音が切り替わったときなど）で録り続けないように
                 if self.isRecording, Date().timeIntervalSince(self.startedAt) > self.maxSeconds {
                     self.log("最長時間に達したので停止")
