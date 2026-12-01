@@ -55,7 +55,7 @@
 			<string>DevEn3.azooKey</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>azooKey</string>
+				<string>$(KOE_URL_SCHEME)</string>
 			</array>
 		</dict>
 	</array>
@@ -170,5 +170,7 @@
 	</array>
 	<key>KoeAppGroup</key>
 	<string>$(KOE_APP_GROUP)</string>
+	<key>KoeURLScheme</key>
+	<string>$(KOE_URL_SCHEME)</string>
 </dict>
 </plist>

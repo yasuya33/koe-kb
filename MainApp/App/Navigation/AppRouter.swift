@@ -1,4 +1,5 @@
 import Foundation
+import KeyboardViews
 import SwiftUI
 
 @MainActor
@@ -16,7 +17,8 @@ final class AppRouter: ObservableObject {
     @Published var importedFileURL: URL?
 
     func open(_ url: URL) {
-        if url.scheme?.lowercased() == "azookey" {
+        // KoeStyle: スキームは個人版が azooKey、ストア版が koestyle（Info.plist の KoeURLScheme）
+        if url.scheme?.lowercased() == KoeKeyboardStore.urlScheme.lowercased() {
             let host = url.host?.lowercased()
             let lastPathComponent = url.lastPathComponent.lowercased()
             // koe: キーボードのマイク（azooKey://koe/record）から。待機を始めて録音する（録音中なら止める）。

@@ -44,5 +44,7 @@
 	</array>
 	<key>KoeAppGroup</key>
 	<string>$(KOE_APP_GROUP)</string>
+	<key>KoeURLScheme</key>
+	<string>$(KOE_URL_SCHEME)</string>
 </dict>
 </plist>

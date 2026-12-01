@@ -117,7 +117,7 @@ final class KoeLocalServer {
         }
     }
 
-    /// 合言葉を Darwin 通知の名前（com.yasuya.koekb.tok.<何ビット目>.<0 か 1>）で受け取る
+    /// 合言葉を Darwin 通知の名前（<KoeDarwin.prefix>.tok.<何ビット目>.<0 か 1>。個人版は com.yasuya.koekb.tok.…）で受け取る
     private func observeToken() {
         guard !observingToken else { return }
         observingToken = true

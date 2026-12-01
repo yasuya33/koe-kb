@@ -10,6 +10,9 @@ KOE_BUNDLE_ID = com.yasuya.koestyle
 KOE_APP_GROUP = group.$(KOE_BUNDLE_ID)
 KOE_DISPLAY_NAME = KoeStyle
 
+// 本体を開く URL スキーム（個人版と本家 azooKey は azooKey。同じスキームのアプリが同じ iPhone にあると、どれが開くか決まらない）
+KOE_URL_SCHEME = koestyle
+
 // コンパイルフラグ（プロジェクト設定の SWIFT_ACTIVE_COMPILATION_CONDITIONS に足される。パッケージには届かない）:
 // 非公開 API（KoeHostReturn）とループバックの窓口（KoeLocalServer）を外し、キーボードとの受け渡しを App Group にする
 KOE_SWIFT_CONDITIONS = KOE_STORE
@@ -18,5 +21,6 @@ KOE_SWIFT_CONDITIONS = KOE_STORE
 KOE_PLIST_SUFFIX = .store
 
 // entitlements は本体・キーボード・ウィジェットで共通（App Group だけ。中で $(KOE_APP_GROUP) を使う）。
-// Swift パッケージは静的ライブラリ（.dynamic なし）なので、entitlements を付けて署名されるのはこの 3 つだけ
-CODE_SIGN_ENTITLEMENTS = Config/Store.entitlements
+// CODE_SIGN_ENTITLEMENTS を直接上書きするとパッケージのリソースバンドルにも効くので、3 つのターゲットが読む変数にする
+// （pbxproj: CODE_SIGN_ENTITLEMENTS = $(KOE_ENTITLEMENTS:default=<個人版のファイル>)）
+KOE_ENTITLEMENTS = Config/Store.entitlements

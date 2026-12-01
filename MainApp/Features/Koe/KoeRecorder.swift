@@ -133,6 +133,9 @@ final class KoeRecorder: ObservableObject {
     private var maxSeconds: Double { captureFromKeyboard ? 300 : 3 * 3600 }
 
     private init() {
+        #if KOE_STORE
+        toggleSeen = KoeKeys.defaults.integer(forKey: KoeKeys.toggleSeq)  // 起動前に押された分は数えない
+        #endif
         // 前回、待機中にアプリが終了させられていたら、キーボードが「待機中」と誤解しないよう戻す
         KoeKeys.defaults.set(0, forKey: KoeKeys.sessionAlive)
         KoeKeys.defaults.set(false, forKey: KoeKeys.recording)
@@ -143,8 +146,8 @@ final class KoeRecorder: ObservableObject {
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
             Task { @MainActor in
                 #if KOE_STORE
-                // ストア版: 合図だけでは動かない。キーボードが App Group に書いた時刻が新しいときだけ（ほかのアプリが同じ名前の通知を送っても録音させない）
-                guard await KoeRecorder.shared.freshFromKeyboard(KoeKeys.toggleAt) else { return }
+                // ストア版: 合図だけでは動かない。キーボードが App Group の回数を増やしたときだけ（ほかのアプリが同じ名前の通知を送っても録音させない）
+                guard await KoeRecorder.shared.toggleRequested() else { return }
                 #endif
                 KoeRecorder.shared.keyboardToggled()
             }
@@ -232,6 +235,20 @@ final class KoeRecorder: ObservableObject {
 
     #if KOE_STORE
     private var consumedAt: [String: Double] = [:]
+    private var toggleSeen = 0
+
+    /// ストア版: キーボードが App Group の回数（toggleSeq）を増やしていれば 1 回分使って true。素早く 2 回押しても 2 回切り替わる。
+    /// 合図（Darwin 通知）が UserDefaults の値より先に届くことがあるので、0.5 秒まで待つ
+    func toggleRequested() async -> Bool {
+        for _ in 0..<6 {
+            if KoeKeys.defaults.integer(forKey: KoeKeys.toggleSeq) > toggleSeen {
+                toggleSeen += 1
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
 
     /// ストア版: キーボードが App Group に書いた時刻（key）が、前に使ったものより新しく 3 秒以内なら true（一度使った時刻は二度使わない）。
     /// 合図（Darwin 通知）が UserDefaults の値より先に届くことがあるので、0.5 秒まで待つ
@@ -547,6 +564,7 @@ final class KoeRecorder: ObservableObject {
                     // キーボードはこの合図で本体の窓口（App Group があればそちら）から結果を取って入力欄に入れる。
                     // キーボード以外で録った分（会議など）は送らない: 結果を待っている入力欄に紛れ込まないように
                     KoeLocalServer.shared.setResult(text)
+                    KoeKeys.defaults.set(hasMore, forKey: KoeKeys.resultMore)  // resultAt より前に書く（キーボードは resultAt を見て読む）
                     KoeKeys.defaults.set(text, forKey: KoeKeys.result)
                     KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.resultAt)
                     KoeDarwin.post(hasMore ? KoeDarwin.resultMore : KoeDarwin.result)

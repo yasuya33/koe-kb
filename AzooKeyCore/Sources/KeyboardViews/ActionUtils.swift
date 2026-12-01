@@ -49,7 +49,8 @@ extension CodableActionData {
         case let .launchApplication(value):
             switch value.scheme {
             case .azooKey:
-                return .openApp("azooKey://" + value.target)
+                // KoeStyle: 本体の URL スキームは個人版とストア版で違う（KoeKeyboardStore.urlScheme）
+                return .openApp(KoeKeyboardStore.urlScheme + "://" + value.target)
             case .shortcuts:
                 return .openApp("shortcuts://" + value.target)
             }

@@ -49,6 +49,12 @@ public enum KoeKeyboardStore {
     }()
     /// Darwin 通知の名前の頭（App Group の ID から "group." を除いたもの。個人版は com.yasuya.koekb）。個人版とストア版を同じ iPhone に入れても混線しない
     public static let darwinPrefix = appGroup.hasPrefix("group.") ? String(appGroup.dropFirst(6)) : appGroup
+    /// 本体を開く URL スキーム（個人版は azooKey、ストア版は koestyle）。Info.plist の KoeURLScheme（ビルド設定 KOE_URL_SCHEME）から読む。
+    /// 同じスキームのアプリ（本家 azooKey や個人版）が同じ iPhone にあると、どれが開くか決まらないため
+    public static let urlScheme: String = {
+        let s = Bundle.main.object(forInfoDictionaryKey: "KoeURLScheme") as? String ?? ""
+        return s.isEmpty ? "azooKey" : s
+    }()
     /// ストア版: キーボードが起動時に App Group の UserDefaults を入れる。入っていれば窓口（ループバック）と合言葉を使わず、ここで受け渡す。
     /// パッケージにはアプリのコンパイルフラグ（KOE_STORE）が届かないことがあるので、フラグではなくこの値で分ける
     nonisolated(unsafe) public static var groupDefaults: UserDefaults?
@@ -304,11 +310,12 @@ struct KoeBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
             KeyboardFeedback<Extension>.click()
             // KeyboardViewController.openApp が受け取り、KoeStyle が待機中なら画面を切り替えずに録音 / 停止する。
             // 待機が切れていれば KoeStyle が開く（URL のモードで録音を始める）
-            // t= は窓口の合言葉（本体が開くときに渡す）
-            var url = "azooKey://koe/record?t=\(KoeKeyboardStore.token)"
+            // t= は窓口の合言葉（本体が開くときに渡す。ストア版は窓口が無いので付けない）
+            var query = KoeKeyboardStore.groupDefaults == nil ? ["t=\(KoeKeyboardStore.token)"] : []
             if let id = variableStates.koeMode?.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
-                url += "&mode=\(id)"
+                query.append("mode=\(id)")
             }
+            let url = "\(KoeKeyboardStore.urlScheme)://koe/record" + (query.isEmpty ? "" : "?" + query.joined(separator: "&"))
             action.registerAction(.openApp(url), variableStates: variableStates)
         } label: {
             Group {

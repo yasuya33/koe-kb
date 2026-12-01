@@ -17,7 +17,8 @@ private enum KoeKeyboardKeys {
     static let resultAt = "koe.lastResultAt"
     static let pendingSince = "koe.pendingSince"
     static let sessionAlive = "koe.sessionAlive"
-    static let toggleAt = "koe.toggleAt"  // ストア版: 録音 / 停止を押した時刻（本体はこれが新しいときだけ動く）
+    static let resultMore = "koe.lastResultMore"  // result の後も次の結果が続く
+    static let toggleSeq = "koe.toggleSeq"  // ストア版: 録音 / 停止を押した回数（本体は増えた分だけ動く）
     static let level = "koe.level"        // ストア版: 録音中の声の大きさ（0〜7）
 }
 
@@ -73,7 +74,8 @@ extension KeyboardViewController {
         if wasRecording { koeStoppedAt = now }
         koeAppRecording.toggle()  // 次の生存の合図で本当の状態に戻る
         #if KOE_STORE
-        koeDefaults.set(now, forKey: KoeKeyboardKeys.toggleAt)  // 本体は合図だけでは動かず、この時刻を確かめる
+        // 本体は合図だけでは動かず、この回数が増えたかを確かめる
+        koeDefaults.set(koeDefaults.integer(forKey: KoeKeyboardKeys.toggleSeq) + 1, forKey: KoeKeyboardKeys.toggleSeq)
         #endif
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                              CFNotificationName(KoeKeyboardDarwin.toggle as CFString), nil, nil, true)
@@ -242,7 +244,8 @@ extension KeyboardViewController {
         let at = koeDefaults.double(forKey: KoeKeyboardKeys.resultAt)
         guard at > since, at > koeLastInsertedAt,
               let text = koeDefaults.string(forKey: KoeKeyboardKeys.result), !text.isEmpty else { return false }
-        koeInsert(text, more: more, at: at)
+        // 本体が「続きがある」と書いていれば待ち続ける（合図 resultMore より先にこの見回りで入れても、次の結果を取りこぼさない）
+        koeInsert(text, more: more || koeDefaults.bool(forKey: KoeKeyboardKeys.resultMore), at: at)
         return true
     }
 }

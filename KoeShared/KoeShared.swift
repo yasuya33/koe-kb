@@ -29,7 +29,8 @@ enum KoeKeys {
     static let modeAt = "koe.modeAt"                 // 本体でモードが最後に変わった時刻（キーボードに渡す）
     static let keyboardToken = "koe.keyboardToken"   // キーボード用の窓口の合言葉（キーボードが作って渡してくる）
     // ストア版の受け渡し（App Group）。キーボード側（KoeResultWatcher.swift・KoeBar.swift）にも同じ名前がある
-    static let toggleAt = "koe.toggleAt"                 // キーボード → 本体: 録音 / 停止を押した時刻
+    static let toggleSeq = "koe.toggleSeq"               // キーボード → 本体: 録音 / 停止を押した回数（本体は増えた分だけ切り替える）
+    static let resultMore = "koe.lastResultMore"         // 本体 → キーボード: result の後も次の結果が続く（App Group の見回りでも続きを待てるように）
     static let keyboardModeReq = "koe.keyboardModeReq"   // キーボード → 本体: 選んだモードの ID
     static let keyboardModeReqAt = "koe.keyboardModeReqAt"
     static let level = "koe.level"                       // 本体 → キーボード: 録音中の声の大きさ（0〜7）

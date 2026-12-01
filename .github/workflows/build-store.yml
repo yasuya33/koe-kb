@@ -2,9 +2,10 @@
 # ストア版の設定は Config/Store.xcconfig（xcodebuild -xcconfig で上書き）。署名と App Store Connect へのアップロードは、
 # 有料の Apple Developer Program に登録してから scripts/app-store-release.sh で行う（まだ無い）
 name: build-store
+# main への push では走らせない（個人版の毎日のビルドと macOS の空きを取り合わないように）。main で確かめるときは手動で
 on:
   push:
-    branches: [main, 'store/**']
+    branches: ['store/**']
     paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch: {}
 permissions:
@@ -50,20 +51,41 @@ jobs:
         run: |
           # スキームが一覧に出すのは自分のターゲットだけ（埋め込む拡張は出ない）なので、本体とキーボードのスキームで 2 回取る。
           # ウィジェットはスキームが無いので、次のステップで Info.plist を確かめる
+          # 個人版（-xcconfig なし）も取り、今までと同じ値に展開されることを確かめる（$(KOE_ENTITLEMENTS:default=…) など）
           for sc in MainApp Keyboard; do
             xcodebuild -showBuildSettings -json -project azooKey.xcodeproj -scheme $sc -sdk iphoneos -configuration Release \
               -xcconfig "$XCCONFIG" -derivedDataPath "$DD" > "settings-$sc.json" 2>> settings.err || { tail -30 settings.err; exit 1; }
+            xcodebuild -showBuildSettings -json -project azooKey.xcodeproj -scheme $sc -sdk iphoneos -configuration Release \
+              -derivedDataPath "$DD" > "personal-$sc.json" 2>> settings.err || { tail -30 settings.err; exit 1; }
           done
           python3 - <<'PY'
           import json
-          s = {}
-          for f in ("settings-MainApp.json", "settings-Keyboard.json"):
-              s.update({t["target"]: t["buildSettings"] for t in json.load(open(f))})
+          def load(prefix):
+              s = {}
+              for sc in ("MainApp", "Keyboard"):
+                  s.update({t["target"]: t["buildSettings"] for t in json.load(open(f"{prefix}-{sc}.json"))})
+              return s
+          keys = ("PRODUCT_BUNDLE_IDENTIFIER", "KOE_APP_GROUP", "KOE_URL_SCHEME", "CODE_SIGN_ENTITLEMENTS",
+                  "INFOPLIST_FILE", "SWIFT_ACTIVE_COMPILATION_CONDITIONS")
+          # 個人版: 変数にする前と同じ値
+          p = load("personal")
+          for name in ("azooKey", "Keyboard"):
+              print("個人版", name, {k: p[name].get(k) for k in keys})
+          assert p["azooKey"]["PRODUCT_BUNDLE_IDENTIFIER"] == "com.yasuya.koekb"
+          assert p["Keyboard"]["PRODUCT_BUNDLE_IDENTIFIER"] == "com.yasuya.koekb.keyboard"
+          assert p["azooKey"]["CODE_SIGN_ENTITLEMENTS"] == "MainApp/azooKey.entitlements"
+          assert p["Keyboard"]["CODE_SIGN_ENTITLEMENTS"] == "Keyboard/Keyboard.entitlements"
+          assert p["Keyboard"]["INFOPLIST_FILE"] == "Keyboard/Info.plist"
+          for name in ("azooKey", "Keyboard"):
+              t = p[name]
+              assert t["KOE_APP_GROUP"] == "group.com.yasuya.koekb" and t["KOE_URL_SCHEME"] == "azooKey"
+              assert "KOE_STORE" not in t.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
+          # ストア版
+          s = load("settings")
           print("targets:", sorted(s))
           main, kb = s["azooKey"], s["Keyboard"]
           for name, t in (("azooKey", main), ("Keyboard", kb)):
-              print(name, {k: t.get(k) for k in ("PRODUCT_BUNDLE_IDENTIFIER", "KOE_APP_GROUP", "CODE_SIGN_ENTITLEMENTS",
-                                                  "INFOPLIST_FILE", "SWIFT_ACTIVE_COMPILATION_CONDITIONS")})
+              print("ストア版", name, {k: t.get(k) for k in keys})
           bid = main["PRODUCT_BUNDLE_IDENTIFIER"]
           assert bid != "com.yasuya.koekb", "ストア版なのに個人版の Bundle ID"
           assert kb["PRODUCT_BUNDLE_IDENTIFIER"] == bid + ".keyboard"
@@ -71,6 +93,7 @@ jobs:
               assert t["CODE_SIGN_ENTITLEMENTS"] == "Config/Store.entitlements"
               assert t["KOE_APP_GROUP"].startswith("group.") and t["KOE_APP_GROUP"] != "group.com.yasuya.koekb"
               assert "KOE_STORE" in t["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].split()
+              assert t["KOE_URL_SCHEME"].lower() != "azookey"
           assert "KOE_APP" in main["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].split(), "本体の KOE_APP が消えた"
           assert kb["INFOPLIST_FILE"] == "Keyboard/Info.store.plist"
           print("OK")
@@ -87,6 +110,11 @@ jobs:
           test "$(pb "$WD" CFBundleIdentifier)" = "$BID.widget"
           test "$(pb "$KB" KoeAppGroup)" = "$GROUP"; test "$(pb "$WD" KoeAppGroup)" = "$GROUP"
           if pb "$KB" NSAppTransportSecurity 2>/dev/null; then echo "キーボードに ATS の例外が残っている"; exit 1; fi
+          # URL スキーム: 本体が受けるものと、キーボードが開くものが同じで、azooKey（個人版・本家）ではない
+          SCHEME=$(pb "$APP" CFBundleURLTypes:0:CFBundleURLSchemes:0); echo "URL スキーム: $SCHEME"
+          test "$(pb "$KB" KoeURLScheme)" = "$SCHEME"
+          test "$(pb "$APP" KoeURLScheme)" = "$SCHEME"
+          test "$(echo "$SCHEME" | tr '[:upper:]' '[:lower:]')" != azookey
           # 非公開 API（MainApp/Features/Koe/KoeHostReturn.swift）の文字列が、どの実行ファイルにも無いこと
           found=0; machos=0
           while IFS= read -r -d '' f; do
