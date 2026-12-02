@@ -14,7 +14,7 @@
 | `.github/workflows/build-ipa.yml` | GitHub Actions（macos-15・Xcode 26.3）で署名なしビルド → App Group の entitlements を付けて ad-hoc 署名 → `koe-kb.ipa` |
 
 - 名前・バンドル ID・App Group は koe 用（`com.yasuya.koekb`、`group.com.yasuya.koekb`）に変えた。無料 Apple ID では使えない Associated Domains（azooKey のカスタムキー共有用リンク）は外した。
-- 本家との差分を小さく保つため、azooKey 側のファイルの変更は最小限（タブバーの既定、キーボードのライフサイクルに 3 行、`action` と `variableStates` の private 外し、表示名・ID・entitlements、お知らせを空にする 1 行、本体のタブとチュートリアルを外す `AppRootView.swift`・`AppTabView.swift`、ストア版のために `SharedStore` の App Group を Info.plist から・キーボードの Bundle ID を本体の Bundle ID から作る 2 行、Custard の `launch_application` の URL スキーム 1 行、`scripts/app-store-release.sh` の `-xcconfig`・Team ID）。
+- 本家との差分を小さく保つため、azooKey 側のファイルの変更は最小限（タブバーの既定、キーボードのライフサイクルに 3 行、`action` と `variableStates` の private 外し、表示名・ID・entitlements、お知らせを空にする 1 行、本体のタブとチュートリアルを外す `AppRootView.swift`・`AppTabView.swift`、ストア版のために `SharedStore` の App Group を Info.plist から・キーボードの Bundle ID を本体の Bundle ID から作る 2 行、Custard の `launch_application` の URL スキーム 1 行、ストア版で上流の Google フォームへ送らないための `ReportSubmissionHelper.swift` の `#if`・`ResultBar.swift` のメニューの `if`・`sendSharedWord` の 1 行、`scripts/app-store-release.sh` の `-xcconfig`・Team ID）。
 - 本体アプリは「声」の画面だけ。azooKey の使い方・着せ替え・拡張・設定のタブ、初回のチュートリアル、キーボードと本体のお知らせ（`AzooKeyMessageProvider.messages` を空に）は出さない。azooKey の設定で触れるのは、声の設定シートの「入力方法」（日本語・英語のフリック / ローマ字）だけ。新しく入れた場合、ほかは既定になる。以前に azooKey の画面で変えた値（ライブ変換・Zenzai など）は残り、画面からは戻せない。azooKey の画面のコードは本家との差分を小さくするため消さずに残している（カスタムタブのファイルを開いたときの読み込み画面と、本家の UI テストも残っている。UI テストは消したタブを前提にしているので失敗する）。
 
 ## 個人版とストア版（同じコードから 2 種類）
@@ -33,6 +33,9 @@
 | URL スキーム（キーボードのマイクで本体を開く） | `azooKey` | `koestyle` | `KOE_URL_SCHEME` → 本体の `CFBundleURLSchemes` と Info.plist の `KoeURLScheme`（キーボード・Custard の `launch_application`・`AppRouter` が読む） |
 | entitlements | ターゲットごとの 3 ファイル | `Config/Store.entitlements`（中で `$(KOE_APP_GROUP)`） | 3 つのターゲットの `CODE_SIGN_ENTITLEMENTS = $(KOE_ENTITLEMENTS:default=<個人版のファイル>)`（パッケージには効かない） |
 | キーボードの Info.plist | `Keyboard/Info.plist` | `Keyboard/Info.store.plist`（`NSAllowsArbitraryLoads` なし） | `KOE_PLIST_SUFFIX`。2 つの差は ATS だけで、CI がずれを検査する |
+| 本体の Info.plist | `MainApp/Info.plist` | `MainApp/Info.store.plist`（azooKey の書類の型 `azooKey.custard`・`azooKey.json` を宣言しない。`CFBundleName` は表示名、URL 名は Bundle ID、連絡先の説明文は日本語） | `KOE_PLIST_SUFFIX`。決めた差のほかは同じことを CI が検査する |
+| パッケージから見た版 | `personal` | `store` | `KOE_VARIANT` → Info.plist の `KoeVariant` → `KoeKeyboardStore.isStore` |
+| 上流（azooKey）の Google フォームへの送信 | あり | 無し: キーボードの候補の長押しの「フィードバックを送信」を出さず、送る処理もバイナリから外す（CI がフォームの ID を検査）。単語の共有（`sendSharedWord`）も送らない | `ReportSubmissionHelper.swift`・`ResultBar.swift`・`SharedStore.swift` |
 | コンパイルフラグ | なし | `KOE_STORE` | `KOE_SWIFT_CONDITIONS` → プロジェクト設定の `SWIFT_ACTIVE_COMPILATION_CONDITIONS`（本体・キーボード・ウィジェットに効く。パッケージには届かない） |
 | 元のアプリへ自動で戻る（`_UIRemoteKeyboards`） | あり | ファイルごと外す（`#if !KOE_STORE`） | `KoeHostReturn.swift` と呼び出し元 |
 | 本体 → キーボードの受け渡し | 127.0.0.1:47392 の窓口と、Darwin 通知の名前で渡す合言葉 | App Group の UserDefaults（`koe/result`・`koe/shared`）。窓口と合言葉は無し | `KoeLocalServer.swift`（`#if KOE_STORE` 側）、`KoeBar.swift` の `KoeKeyboardStore.groupDefaults` |
@@ -41,6 +44,7 @@
 - Darwin 通知の名前の頭は App Group の ID から作る（個人版は今と同じ `com.yasuya.koekb.*`）。URL スキームも分けたので、個人版・ストア版・本家 azooKey を同じ iPhone に入れても、ストア版は混線しない（個人版と本家はどちらも `azooKey` のまま）。
 - `KoeKeys.groupAvailable`（実行時に App Group が付いているか）では分けない。実行時の有無で分けると、署名のしかた次第で個人版のふるまいまで変わりうるため、ストア版かどうかはビルドで決める（`groupAvailable` は設定シートの「キーボード連携」の表示にだけ使う）。
 - パッケージ（AzooKeyCore）はフラグを見ない。キーボードのターゲットがストア版のときだけ `KoeKeyboardStore.groupDefaults` を入れ、パッケージはその有無で受け渡しの方法を選ぶ。
+- ストア版の本体は「声」の画面だけなので、azooKey の設定・お問い合わせ・カスタムタブの共有（`custard.azookey.com`）などの画面には行けない（コードは本家との差分を小さくするため残している）。起動時の修正辞書の取得（azooKey の GitHub のリリースから。利用者のデータは送らない）は残っている。
 - **未確認:** App Group の受け渡しは実機で試せていない。無料 Apple ID では App Group が付かないので、有料登録後に TestFlight で確かめる。
 
 ## 入れ方（iPhone）

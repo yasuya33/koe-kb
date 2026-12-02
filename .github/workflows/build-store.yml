@@ -21,13 +21,26 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: true
-      - name: キーボードの Info.plist がずれていないか（ストア版は個人版から ATS の例外を除いただけ）
+      - name: ストア版の Info.plist が個人版からずれていないか（決めた差のほかは同じ）
         run: |
-          cp Keyboard/Info.plist "$RUNNER_TEMP/personal.plist"
-          plutil -remove NSAppTransportSecurity "$RUNNER_TEMP/personal.plist"
-          plutil -convert xml1 -o "$RUNNER_TEMP/a.xml" "$RUNNER_TEMP/personal.plist"
-          plutil -convert xml1 -o "$RUNNER_TEMP/b.xml" Keyboard/Info.store.plist
-          diff "$RUNNER_TEMP/a.xml" "$RUNNER_TEMP/b.xml"
+          python3 - <<'PY'
+          import plistlib
+          load = lambda p: plistlib.load(open(p, "rb"))
+          # キーボード: ATS の例外を除いただけ
+          a, b = load("Keyboard/Info.plist"), load("Keyboard/Info.store.plist")
+          a.pop("NSAppTransportSecurity")
+          assert "NSAppTransportSecurity" not in b
+          assert a == b, ("Keyboard", [k for k in a.keys() | b.keys() if a.get(k) != b.get(k)])
+          # 本体: azooKey の書類の型を宣言しない。CFBundleName・URL 名・連絡先の説明文は別の値
+          a, b = load("MainApp/Info.plist"), load("MainApp/Info.store.plist")
+          for k in ("CFBundleDocumentTypes", "UTExportedTypeDeclarations"):
+              a.pop(k)
+              assert k not in b, k
+          for d in (a, b):
+              d.pop("CFBundleName"); d.pop("NSContactsUsageDescription"); d["CFBundleURLTypes"][0].pop("CFBundleURLName")
+          assert a == b, ("MainApp", [k for k in a.keys() | b.keys() if a.get(k) != b.get(k)])
+          print("OK")
+          PY
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "26.3"
@@ -65,7 +78,7 @@ jobs:
               for sc in ("MainApp", "Keyboard"):
                   s.update({t["target"]: t["buildSettings"] for t in json.load(open(f"{prefix}-{sc}.json"))})
               return s
-          keys = ("PRODUCT_BUNDLE_IDENTIFIER", "KOE_APP_GROUP", "KOE_URL_SCHEME", "CODE_SIGN_ENTITLEMENTS",
+          keys = ("PRODUCT_BUNDLE_IDENTIFIER", "KOE_APP_GROUP", "KOE_URL_SCHEME", "KOE_VARIANT", "CODE_SIGN_ENTITLEMENTS",
                   "INFOPLIST_FILE", "SWIFT_ACTIVE_COMPILATION_CONDITIONS")
           # 個人版: 変数にする前と同じ値
           p = load("personal")
@@ -76,9 +89,11 @@ jobs:
           assert p["azooKey"]["CODE_SIGN_ENTITLEMENTS"] == "MainApp/azooKey.entitlements"
           assert p["Keyboard"]["CODE_SIGN_ENTITLEMENTS"] == "Keyboard/Keyboard.entitlements"
           assert p["Keyboard"]["INFOPLIST_FILE"] == "Keyboard/Info.plist"
+          assert p["azooKey"]["INFOPLIST_FILE"] == "MainApp/Info.plist"
           for name in ("azooKey", "Keyboard"):
               t = p[name]
               assert t["KOE_APP_GROUP"] == "group.com.yasuya.koekb" and t["KOE_URL_SCHEME"] == "azooKey"
+              assert t["KOE_VARIANT"] == "personal"
               assert "KOE_STORE" not in t.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
           # ストア版
           s = load("settings")
@@ -94,8 +109,10 @@ jobs:
               assert t["KOE_APP_GROUP"].startswith("group.") and t["KOE_APP_GROUP"] != "group.com.yasuya.koekb"
               assert "KOE_STORE" in t["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].split()
               assert t["KOE_URL_SCHEME"].lower() != "azookey"
+              assert t["KOE_VARIANT"] == "store"
           assert "KOE_APP" in main["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].split(), "本体の KOE_APP が消えた"
           assert kb["INFOPLIST_FILE"] == "Keyboard/Info.store.plist"
+          assert main["INFOPLIST_FILE"] == "MainApp/Info.store.plist"
           print("OK")
           PY
       - name: できたアプリを確かめる（非公開 API の文字列・Info.plist）
@@ -115,13 +132,20 @@ jobs:
           test "$(pb "$KB" KoeURLScheme)" = "$SCHEME"
           test "$(pb "$APP" KoeURLScheme)" = "$SCHEME"
           test "$(echo "$SCHEME" | tr '[:upper:]' '[:lower:]')" != azookey
-          # 非公開 API（MainApp/Features/Koe/KoeHostReturn.swift）の文字列が、どの実行ファイルにも無いこと
+          test "$(pb "$APP" KoeVariant)" = store
+          test "$(pb "$KB" KoeVariant)" = store
+          # azooKey の書類の型（custard / json）を宣言していない
+          for k in CFBundleDocumentTypes UTExportedTypeDeclarations; do
+            if pb "$APP" $k > /dev/null 2>&1; then echo "本体が $k を宣言している"; exit 1; fi
+          done
+          # 非公開 API（MainApp/Features/Koe/KoeHostReturn.swift）の文字列と、azooKey の誤変換報告の Google フォーム
+          # （Keyboard/Display/ReportSubmissionHelper.swift）の ID が、どの実行ファイルにも無いこと
           found=0; machos=0
           while IFS= read -r -d '' f; do
             case "$(file -b "$f")" in *Mach-O*) ;; *) continue ;; esac
             machos=$((machos + 1))
-            if strings -a "$f" | grep -E '_UIRemoteKeyboards|sharedRemoteKeyboards|sourceBundleIdentifier'; then
-              echo "非公開 API の文字列が残っている: $f"; found=1
+            if strings -a "$f" | grep -E '_UIRemoteKeyboards|sharedRemoteKeyboards|sourceBundleIdentifier|1FAIpQLSeTdOtFZfuFHurrDMIIzLyX|1FAIpQLSfpYQqbX8u5SgGVfXjNzCPtKAH'; then
+              echo "外すはずの文字列が残っている: $f"; found=1
             fi
           done < <(find "$APP" -type f -print0)
           echo "調べた実行ファイル: $machos 個"

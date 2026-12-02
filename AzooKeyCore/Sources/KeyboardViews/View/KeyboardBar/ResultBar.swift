@@ -208,6 +208,8 @@ struct ResultContextMenuView: View {
                 action.notifyForgetCandidate(candidate, variableStates: variableStates)
             }
         }
+        // KoeStyle: ストア版は上流（azooKey）の Google フォームへ送らないので、このメニューを出さない
+        if !KoeKeyboardStore.isStore {
         Section(SemiStaticStates.shared.hasFullAccess ? "フィードバックを送信" : "フルアクセスが必要です") {
             Button("意図した変換ではない", systemImage: "exclamationmark.bubble") {
                 Task { @MainActor in
@@ -222,6 +224,7 @@ struct ResultContextMenuView: View {
             }
             .disabled(!SemiStaticStates.shared.hasFullAccess)
         }
+        }  // if !KoeKeyboardStore.isStore（本家との差分を小さくするため、中の字下げは変えない）
         #if DEBUG
         Button("デバッグ情報を表示する", systemImage: "ladybug.fill") {
             debug(self.candidate.getDebugInformation())

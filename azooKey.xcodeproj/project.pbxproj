@@ -737,6 +737,7 @@
 				KOE_BUNDLE_ID = com.yasuya.koekb;
 				KOE_DISPLAY_NAME = KoeStyle;
 				KOE_URL_SCHEME = azooKey;
+				KOE_VARIANT = personal;
 				MARKETING_VERSION = 2.4.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
@@ -810,6 +811,7 @@
 				KOE_BUNDLE_ID = com.yasuya.koekb;
 				KOE_DISPLAY_NAME = KoeStyle;
 				KOE_URL_SCHEME = azooKey;
+				KOE_VARIANT = personal;
 				MARKETING_VERSION = 2.4.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
@@ -838,7 +840,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_ASSET_PATHS = "\"MainApp/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
-				INFOPLIST_FILE = MainApp/Info.plist;
+				INFOPLIST_FILE = "MainApp/Info$(KOE_PLIST_SUFFIX).plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -873,7 +875,7 @@
 				DEVELOPMENT_ASSET_PATHS = "\"MainApp/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				"GCC_OPTIMIZATION_LEVEL[arch=*]" = s;
-				INFOPLIST_FILE = MainApp/Info.plist;
+				INFOPLIST_FILE = "MainApp/Info$(KOE_PLIST_SUFFIX).plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (

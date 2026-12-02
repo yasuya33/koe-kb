@@ -16,6 +16,9 @@ struct ReportSubmissionHelper {
         variableStates: VariableStates,
         inputManager: InputManager
     ) async -> Bool {
+        #if KOE_STORE
+        return false  // KoeStyle ストア版: 上流（azooKey）の Google フォームへは送らない（送り先ごとバイナリから外す）
+        #else
         guard SemiStaticStates.shared.hasFullAccess else { return false }
         let url = URL(string: "https://docs.google.com/forms/d/e/1FAIpQLSeTdOtFZfuFHurrDMIIzLyX-Z84Y3IKHflewNZ8dPOFgCTOtw/formResponse")!
         var request = URLRequest(url: url)
@@ -33,6 +36,7 @@ struct ReportSubmissionHelper {
             debug("reportSuggestion error", error)
             return false
         }
+        #endif
     }
 
     @MainActor
@@ -42,6 +46,7 @@ struct ReportSubmissionHelper {
         variableStates: VariableStates,
         inputManager: InputManager
     ) async {
+        #if !KOE_STORE  // KoeStyle ストア版: 上流（azooKey）の Google フォームへは送らない（メニューも ResultBar で出さない）
         let url = URL(string: "https://docs.google.com/forms/d/e/1FAIpQLSfpYQqbX8u5SgGVfXjNzCPtKAH_5Mp7PCkUiCiUceEaevb8pQ/formResponse")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -71,6 +76,7 @@ struct ReportSubmissionHelper {
         } catch {
             debug("notifyReportWrongConversion error", error)
         }
+        #endif
     }
 
     @MainActor

@@ -17,7 +17,12 @@ KOE_URL_SCHEME = koestyle
 // 非公開 API（KoeHostReturn）とループバックの窓口（KoeLocalServer）を外し、キーボードとの受け渡しを App Group にする
 KOE_SWIFT_CONDITIONS = KOE_STORE
 
-// キーボードの Info.plist を Keyboard/Info.store.plist に替える（ATS の例外 NSAllowsArbitraryLoads が無い）
+// パッケージ（AzooKeyCore）がストア版かを知るための値（Info.plist の KoeVariant → KoeKeyboardStore.isStore）
+KOE_VARIANT = store
+
+// Info.plist をストア版のものに替える（差は CI がずれを検査する）
+//   Keyboard/Info.store.plist: ATS の例外 NSAllowsArbitraryLoads が無い
+//   MainApp/Info.store.plist: azooKey の書類の型（azooKey.custard / azooKey.json）を宣言しない、CFBundleName・URL 名・連絡先の説明文
 KOE_PLIST_SUFFIX = .store
 
 // entitlements は本体・キーボード・ウィジェットで共通（App Group だけ。中で $(KOE_APP_GROUP) を使う）。

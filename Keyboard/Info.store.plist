@@ -46,5 +46,7 @@
 	<string>$(KOE_APP_GROUP)</string>
 	<key>KoeURLScheme</key>
 	<string>$(KOE_URL_SCHEME)</string>
+	<key>KoeVariant</key>
+	<string>$(KOE_VARIANT)</string>
 </dict>
 </plist>

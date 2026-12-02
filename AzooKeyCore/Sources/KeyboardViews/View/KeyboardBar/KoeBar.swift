@@ -49,6 +49,8 @@ public enum KoeKeyboardStore {
     }()
     /// Darwin 通知の名前の頭（App Group の ID から "group." を除いたもの。個人版は com.yasuya.koekb）。個人版とストア版を同じ iPhone に入れても混線しない
     public static let darwinPrefix = appGroup.hasPrefix("group.") ? String(appGroup.dropFirst(6)) : appGroup
+    /// ストア版か（Info.plist の KoeVariant。ビルド設定 KOE_VARIANT）。パッケージにはコンパイルフラグ KOE_STORE が届かないので、こちらで分ける
+    public static let isStore = (Bundle.main.object(forInfoDictionaryKey: "KoeVariant") as? String) == "store"
     /// 本体を開く URL スキーム（個人版は azooKey、ストア版は koestyle）。Info.plist の KoeURLScheme（ビルド設定 KOE_URL_SCHEME）から読む。
     /// 同じスキームのアプリ（本家 azooKey や個人版）が同じ iPhone にあると、どれが開くか決まらないため
     public static let urlScheme: String = {
