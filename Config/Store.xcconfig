@@ -4,7 +4,8 @@
 // 個人版の値は azooKey.xcodeproj のプロジェクト設定（KOE_BUNDLE_ID など）にあり、ここで上書きする。
 // -xcconfig は全ターゲット（Swift パッケージも）に効くので、ここでは KOE_* の変数と、本体・拡張にしか効かない設定だけを書く。
 
-// 仮の値（未決定）。決まったらこの 3 行だけ直す。最初のアップロードの後は Bundle ID を変えられない。
+// 仮の値（未決定）。決まったらこの 3 行を直す。最初のアップロードの後は Bundle ID を変えられない。
+// 表示名を変えるときは Resources/InfoPlist.xcstrings の ja（CFBundleDisplayName・CFBundleName）も直す（Info.plist より優先される）。
 // キーボードは $(KOE_BUNDLE_ID).keyboard、ウィジェットは $(KOE_BUNDLE_ID).widget になる
 KOE_BUNDLE_ID = com.yasuya.koestyle
 KOE_APP_GROUP = group.$(KOE_BUNDLE_ID)

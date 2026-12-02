@@ -25,7 +25,8 @@ struct TabBarButton<Extension: ApplicationSpecificKeyboardViewExtension>: View {
     }
 
     var body: some View {
-        KeyboardBarButton<Extension>(label: .azooKeyIcon(isXmas ? .santaClaus : isSummerDay ? .strawHat : .normal)) {
+        // KoeStyle: ストア版は azooKey のアイコンを出さない（他人のアプリのロゴになるため）
+        KeyboardBarButton<Extension>(label: KoeKeyboardStore.isStore ? .systemImage("square.grid.2x2") : .azooKeyIcon(isXmas ? .santaClaus : isSummerDay ? .strawHat : .normal)) {
             self.action.registerAction(.setTabBar(.toggle), variableStates: variableStates)
         }
     }

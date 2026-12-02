@@ -31,13 +31,15 @@ jobs:
           a.pop("NSAppTransportSecurity")
           assert "NSAppTransportSecurity" not in b
           assert a == b, ("Keyboard", [k for k in a.keys() | b.keys() if a.get(k) != b.get(k)])
-          # 本体: azooKey の書類の型を宣言しない。CFBundleName・URL 名・連絡先の説明文は別の値
+          # 本体: azooKey の書類の型（と書類ブラウザ）を宣言しない。CFBundleName と URL 名は azooKey ではない値
           a, b = load("MainApp/Info.plist"), load("MainApp/Info.store.plist")
-          for k in ("CFBundleDocumentTypes", "UTExportedTypeDeclarations"):
+          for k in ("CFBundleDocumentTypes", "UTExportedTypeDeclarations", "UISupportsDocumentBrowser"):
               a.pop(k)
               assert k not in b, k
+          assert "azookey" not in b["CFBundleName"].lower(), b["CFBundleName"]
+          assert "azookey" not in b["CFBundleURLTypes"][0]["CFBundleURLName"].lower()
           for d in (a, b):
-              d.pop("CFBundleName"); d.pop("NSContactsUsageDescription"); d["CFBundleURLTypes"][0].pop("CFBundleURLName")
+              d.pop("CFBundleName"); d["CFBundleURLTypes"][0].pop("CFBundleURLName")
           assert a == b, ("MainApp", [k for k in a.keys() | b.keys() if a.get(k) != b.get(k)])
           print("OK")
           PY
@@ -137,6 +139,12 @@ jobs:
           # azooKey の書類の型（custard / json）を宣言していない
           for k in CFBundleDocumentTypes UTExportedTypeDeclarations; do
             if pb "$APP" $k > /dev/null 2>&1; then echo "本体が $k を宣言している"; exit 1; fi
+          done
+          # 言語ごとの Info.plist の文言（InfoPlist.xcstrings が Info.plist より優先される）に azooKey が無いこと
+          for f in "$APP"/*.lproj/InfoPlist.strings "$KB"/*.lproj/InfoPlist.strings; do
+            [ -f "$f" ] || continue
+            plutil -convert xml1 -o "$RUNNER_TEMP/strings.xml" "$f"
+            if grep -i azookey "$RUNNER_TEMP/strings.xml"; then echo "azooKey の文言が残っている: $f"; exit 1; fi
           done
           # 非公開 API（MainApp/Features/Koe/KoeHostReturn.swift）の文字列と、azooKey の誤変換報告の Google フォーム
           # （Keyboard/Display/ReportSubmissionHelper.swift）の ID が、どの実行ファイルにも無いこと

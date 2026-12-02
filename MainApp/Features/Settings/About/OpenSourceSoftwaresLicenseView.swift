@@ -191,6 +191,7 @@ struct OpenSourceSoftwaresLicenseView: View {
                     }
                 }
             }
+            #if !KOE_STORE  // KoeStyle: ストア版は azooKey のロゴとお礼を出さない（声の設定シートからこの画面に来られるため）
             Section {
                 HStack {
                     FunnyAzooKeyIcon()
@@ -198,6 +199,7 @@ struct OpenSourceSoftwaresLicenseView: View {
                     Text("azooKeyを使ってくれてありがとう！")
                 }
             }
+            #endif
         }
         .multilineTextAlignment(.leading)
         .navigationBarTitle(Text("オープンソースソフトウェア"), displayMode: .inline)

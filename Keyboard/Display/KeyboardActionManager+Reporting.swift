@@ -24,6 +24,9 @@ extension KeyboardActionManager {
         index: Int,
         variableStates: VariableStates
     ) {
+        #if KOE_STORE
+        return  // KoeStyle ストア版: 上流（azooKey）へは報告しないので、報告の提案も出さない
+        #else
         @KeyboardSetting(.enableWrongConversionReport) var reportEnabled
         guard reportEnabled else { return }
         guard SemiStaticStates.shared.hasFullAccess else { return }
@@ -106,6 +109,7 @@ extension KeyboardActionManager {
             .reportSuggestion(.candidateRankingMismatch(top: topSummary, selected: selectedSummary)),
             variableStates: variableStates
         )
+        #endif
     }
 
     @MainActor
