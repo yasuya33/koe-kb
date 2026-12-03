@@ -16,7 +16,10 @@ struct AppTabView: View {
             // アプリを開いたときにキーボード用の待機を始め直す（iOS に止められていた場合など）
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase == .active {
-                    Task { await KoeRecorder.shared.resumeStandbyIfWanted() }
+                    Task {
+                        await KoeRecorder.shared.resumeStandbyIfWanted()
+                        await KoeRecorder.shared.prepareDeviceSpeech()  // この iPhone で文字起こしするときだけ: 日本語のモデルを用意する
+                    }
                 }
             }
     }

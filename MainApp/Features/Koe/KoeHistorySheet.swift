@@ -247,6 +247,18 @@ private struct KoeEntryDetail: View {
             }
             .buttonStyle(.bordered)
             .tint(KoeTheme.textPrimary)
+            // この iPhone で整えた文は、整える前の言葉に戻せる（整形で意味が変わっていたとき）
+            if let raw = e.raw, raw != e.text {
+                Button {
+                    history.update(e.id, text: raw, mode: "そのまま")
+                } label: {
+                    Label("元の言葉", systemImage: "arrow.uturn.backward")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(KoeTheme.processing)
+                .accessibilityLabel("整える前の文字起こしに戻す")
+            }
             // koe-desk に原文があるときだけ（Tailscale 経由でつながっているとモード一覧が取れる）
             if e.serverID != nil, !modes.isEmpty {
                 Menu {

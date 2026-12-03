@@ -131,7 +131,9 @@ enum KoeSettings {
 
     /// いまの場所で選べるモード一覧。取れたらキーボードにも渡す
     static func fetchModes() async -> [Mode] {
-        let modes = usesDevice ? deviceModes : await pcModes()
+        let device = usesDevice
+        let modes = device ? deviceModes : await pcModes()
+        if usesDevice != device { return await fetchModes() }  // PC の返事を待つあいだに場所が変わった
         guard !modes.isEmpty else { return [] }
         if let d = try? JSONEncoder().encode(modes) { KoeKeys.defaults.set(d, forKey: KoeKeys.modes) }
         await KoeLocalServer.shared.publishShared()  // ストア版: キーボードに App Group で渡す（個人版は何もしない）

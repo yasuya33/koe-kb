@@ -14,7 +14,7 @@ struct KoeHomeView: View {
     @ObservedObject private var rec = KoeRecorder.shared
     @ObservedObject private var history = KoeHistory.shared
     @State private var configured = KoeSettings.isConfigured
-    @State private var modes: [KoeSettings.Mode] = []
+    @State private var modes: [KoeSettings.Mode] = KoeSettings.usesDevice ? KoeSettings.deviceModes : []
     @State private var mode = KoeSettings.mode
     @State private var showSettings = false
     @State private var showHistory = false
@@ -75,7 +75,6 @@ struct KoeHomeView: View {
         .task {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             await loadModes()
-            await rec.prepareDeviceSpeech()
         }
     }
 

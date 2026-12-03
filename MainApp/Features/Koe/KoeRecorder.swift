@@ -16,7 +16,7 @@ import UIKit
 import UserNotifications
 
 enum KoeError: LocalizedError {
-    case noMic, recordFailed, noActivity, noServer, server(Int), noDeviceSpeech
+    case noMic, recordFailed, noActivity, noServer, server(Int), noDeviceSpeech, noVoice, timeout
 
     var errorDescription: String? {
         switch self {
@@ -26,6 +26,8 @@ enum KoeError: LocalizedError {
         case .noServer: return "送り先が未設定です（KoeStyle の「声」タブで URL を貼ってください）"
         case .server(let code): return "PC の処理に失敗しました（\(code)）。koe-desk が起動しているか、Tailscale がオンか確認してください"
         case .noDeviceSpeech: return "この iPhone では日本語の音声認識を使えません（設定で自宅 PC を選べます）"
+        case .noVoice: return "声が聞き取れませんでした"
+        case .timeout: return "時間内に終わりませんでした"
         }
     }
 }
@@ -134,6 +136,10 @@ final class KoeRecorder: ObservableObject {
     private var maxSeconds: Double { captureFromKeyboard ? 300 : 3 * 3600 }
 
     private init() {
+        // 前回、文字起こしの途中でアプリが終わって残った録音（一時フォルダ）。いまの録音と混ざらないよう、ここで一覧を取っておく
+        let left = ((try? FileManager.default.contentsOfDirectory(at: .temporaryDirectory, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("koe-") && $0.pathExtension == "m4a" }
+        if !left.isEmpty { Task { @MainActor in KoeRecorder.shared.rescue(left) } }
         #if KOE_STORE
         toggleSeen = KoeKeys.defaults.integer(forKey: KoeKeys.toggleSeq)  // 起動前に押された分は数えない
         #endif
@@ -173,6 +179,15 @@ final class KoeRecorder: ObservableObject {
         if logs.count > 60 { logs.removeLast(logs.count - 60) }
     }
 
+    /// 途中で残った録音を履歴に移す（あとでやり直せる）。書き終える前に終わった録音は読めないので、そのままにする
+    private func rescue(_ files: [URL]) {
+        for f in files {
+            guard let audio = try? AVAudioFile(forReading: f) else { continue }
+            let secs = Double(audio.length) / audio.processingFormat.sampleRate
+            if secs >= 0.5, KoeHistory.shared.keepUnsent(f, seconds: secs) { log("前回の途中の録音を履歴に残した") }
+        }
+    }
+
     // MARK: 入口
 
     /// 背面タップ・アプリ内のボタン。キーボード待機中ならそのまま待機を続け、そうでなければ 1 回だけ録る
@@ -182,6 +197,7 @@ final class KoeRecorder: ObservableObject {
 
     /// キーボードのマイクで本体が開かれたとき。待機を始めて録音する（以後は画面を切り替えずに済む）
     func toggleFromKeyboard() async {
+        KoeKeys.defaults.set(true, forKey: KoeKeys.keyboardUsed)
         await toggle(keepSession: true, fromKeyboard: true)
     }
 
@@ -271,7 +287,9 @@ final class KoeRecorder: ObservableObject {
 
     /// アプリを開いたときに、キーボード用の待機を始め直す（iOS に止められていた場合など。キーボードのマイクで画面を切り替えずに済むように）
     func resumeStandbyIfWanted() async {
-        guard KoeSettings.isConfigured, !inSession else { return }
+        // 入れてすぐマイクを開かないように、PC を設定したか、キーボードから一度録音した後だけ
+        guard KoeSettings.isConfigured, KoeSettings.hasServer || KoeKeys.defaults.bool(forKey: KoeKeys.keyboardUsed),
+              !inSession else { return }
         do {
             try await startSessionForKeyboard()
         } catch {
@@ -487,7 +505,7 @@ final class KoeRecorder: ObservableObject {
         // 1 回だけ開いたマイクは、結果が届くまで開けておく（開いている間は画面を離れても iOS に止められず、長い会議の結果も待てる）
         if secs < 0.5 {
             try? FileManager.default.removeItem(at: url)
-            status = "短すぎるので送りませんでした"
+            status = "短すぎるので文字起こししませんでした"
             KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
             postFailedIfLast()
             if !persistent, uploads == 0 { endSessionKeepingActivity() }
@@ -545,7 +563,8 @@ final class KoeRecorder: ObservableObject {
             uploads -= 1
         }
         do {
-            let place = KoeSettings.usesDevice ? "この iPhone" : "PC"
+            let onDevice = KoeSettings.usesDevice
+            let place = onDevice ? "この iPhone" : "PC"
             log("\(place)で文字起こし")
             let sent = Date()
             let r = try await transcribe(url, seconds: seconds)
@@ -554,13 +573,19 @@ final class KoeRecorder: ObservableObject {
             let took = String(format: "%.1f 秒", Date().timeIntervalSince(sent))
             log("\(place)の結果（\(text.count) 文字・全体 \(took)\(r.timing.isEmpty ? "" : "・PC: \(r.timing)")\(note.isEmpty ? "" : "・整形なし")）")
             if text.isEmpty {
+                // この iPhone で長めの録音が空だったら、認識の失敗かもしれないので録音を残す（PC なら koe-desk に残る）
+                if onDevice, seconds >= 10 { throw KoeError.noVoice }
                 status = "声が聞き取れませんでした"
                 postFailedIfLast()
             } else {
-                KoeHistory.shared.add(text: text, mode: r.mode, seconds: seconds, serverID: r.serverID)
+                KoeHistory.shared.add(text: text, mode: r.mode, seconds: seconds, serverID: r.serverID, raw: r.raw)
                 // 裏にいるとクリップボードに書けない（iOS 15 以降）。書けたかを動作ログに残す
                 let before = UIPasteboard.general.changeCount
-                UIPasteboard.general.string = text
+                if onDevice {  // ほかの端末（ユニバーサルクリップボード）には渡さない
+                    UIPasteboard.general.setObjects([text], localOnly: true, expirationDate: nil)
+                } else {
+                    UIPasteboard.general.string = text
+                }
                 log(UIPasteboard.general.changeCount != before ? "クリップボードに入れた" : "クリップボードに入れられなかった（裏にいるため）")
                 status = note.isEmpty ? "コピーしました（\(took)）" : "コピーしました（\(took)・\(note)）"
                 if fromKeyboard {
@@ -594,8 +619,9 @@ final class KoeRecorder: ObservableObject {
     func resend(_ e: KoeEntry) async throws {
         guard let name = e.audio else { return }
         let r = try await transcribe(KoeHistory.audioURL(name), seconds: e.seconds)
+        if r.text.isEmpty, KoeSettings.usesDevice { throw KoeError.noVoice }  // 録音は残す（PC でやり直せるかもしれない）
         KoeHistory.shared.resolve(e.id, text: r.text.isEmpty ? "（声が聞き取れませんでした）" : r.text,
-                                  mode: r.mode, serverID: r.serverID)
+                                  mode: r.mode, serverID: r.serverID, raw: r.raw)
     }
 
     /// 固まりかけたときの後始末: 録音・待機・Dynamic Island の表示・フラグをまとめて片付ける
@@ -618,17 +644,25 @@ final class KoeRecorder: ObservableObject {
         status = "リセットしました"
     }
 
-    /// 文字起こしの結果: 本文・失敗メモ・整え方の名前・koe-desk の履歴の番号と時間の内訳（PC だけ）
-    private typealias Transcript = (text: String, note: String, mode: String, serverID: Int?, timing: String)
+    /// 文字起こしの結果: 本文・失敗メモ・整え方の名前・koe-desk の履歴の番号と時間の内訳（PC だけ）・整える前の文（この iPhone だけ）
+    private typealias Transcript = (text: String, note: String, mode: String, serverID: Int?, timing: String, raw: String?)
+    private var lastDeviceJob: Task<Void, Never>?
 
     /// 設定した場所（この iPhone / 自宅 PC）で文字起こしする
     private func transcribe(_ fileURL: URL, seconds: Double) async throws -> Transcript {
         guard #available(iOS 26, *), KoeSettings.usesDevice else { return try await upload(fileURL, seconds: seconds) }
         let polishes = KoeSettings.mode != "raw"
-        let raw = try await KoeDevice.transcribe(fileURL)
-        guard polishes, !raw.isEmpty else { return (raw, "", "そのまま", nil, "") }
-        if let text = await KoeDevice.polish(raw) { return (text, "", "おまかせ", nil, "") }
-        return (raw, "整形なし", "そのまま", nil, "")
+        // 1 本ずつ、録った順に行う（続けて録ったときに、短い 2 本目が先に入力欄に入らないように。OS も同時の認識の数を絞っている）
+        let previous = lastDeviceJob
+        let job = Task { () async throws -> Transcript in
+            await previous?.value
+            let raw = try await KoeDevice.transcribe(fileURL, seconds: seconds)
+            guard polishes, !raw.isEmpty else { return (raw, "", "そのまま", nil, "", nil) }
+            guard let text = await KoeDevice.polish(raw) else { return (raw, "整形なし", "そのまま", nil, "", nil) }
+            return (text, "", "おまかせ", nil, "", raw)
+        }
+        lastDeviceJob = Task { _ = try? await job.value }
+        return try await job.value
     }
 
     /// この iPhone で文字起こしするとき、日本語のモデルを先に用意する（初回だけ OS がダウンロードする。PC を使うときは何もしない）
@@ -637,7 +671,9 @@ final class KoeRecorder: ObservableObject {
         let preparing = "音声認識の準備中（初回だけ、日本語のモデルをダウンロードします）"
         guard status != preparing else { return }
         do {
-            guard let request = try await KoeDevice.modelRequest() else { return }
+            let request = try await KoeDevice.modelRequest()
+            if status.hasPrefix("音声認識を準備できませんでした") { status = "待機中" }  // 前の失敗の表示を消す
+            guard let request else { return }
             status = preparing
             log("日本語のモデルをダウンロード")
             try await request.downloadAndInstall()
@@ -665,7 +701,7 @@ final class KoeRecorder: ObservableObject {
         }
         let mode = header("X-Koe-Mode")
         return (String(decoding: body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines),
-                header("X-Koe-Note"), mode.isEmpty ? KoeSettings.modeName : mode, Int(header("X-Koe-Id")), header("X-Koe-Time"))
+                header("X-Koe-Note"), mode.isEmpty ? KoeSettings.modeName : mode, Int(header("X-Koe-Id")), header("X-Koe-Time"), nil)
     }
 
     // MARK: ライブアクティビティ（更新は待たない。OS 側が遅くても録音の操作を止めない）

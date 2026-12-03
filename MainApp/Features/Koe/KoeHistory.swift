@@ -13,6 +13,7 @@ struct KoeEntry: Codable, Identifiable, Hashable, Sendable {
     var mode: String        // 整え方（koe-desk が返した名前。例:「整文（おまかせ）」）
     let seconds: Double     // 録音の長さ
     var serverID: Int?      // koe-desk の履歴の番号（あとから形を変えるのに使う）
+    var raw: String?        // 整える前の文字起こし（この iPhone で整えたときだけ。元に戻すのに使う）
     var audio: String?      // 文字起こしできなかった録音のファイル名（やり直すと消える）
 
     /// 一覧の 2 行目:「14:03・議事録・32分」
@@ -64,8 +65,8 @@ final class KoeHistory: ObservableObject {
         URL.applicationSupportDirectory.appending(path: "koe-audio/\(name)")
     }
 
-    func add(text: String, mode: String, seconds: Double, serverID: Int?) {
-        insert(KoeEntry(id: UUID(), date: Date(), text: text, mode: mode, seconds: seconds, serverID: serverID))
+    func add(text: String, mode: String, seconds: Double, serverID: Int?, raw: String?) {
+        insert(KoeEntry(id: UUID(), date: Date(), text: text, mode: mode, seconds: seconds, serverID: serverID, raw: raw))
     }
 
     /// 文字起こしできなかった録音を残す（一時フォルダから移す）。残せたら true
@@ -78,17 +79,18 @@ final class KoeHistory: ObservableObject {
         } catch {
             return false
         }
-        insert(KoeEntry(id: UUID(), date: Date(), text: "", mode: "未送信", seconds: seconds, serverID: nil, audio: name))
+        insert(KoeEntry(id: UUID(), date: Date(), text: "", mode: "文字起こし前", seconds: seconds, serverID: nil, audio: name))
         return true
     }
 
-    /// 送り直せたとき: 本文を入れて、残しておいた録音を消す
-    func resolve(_ id: UUID, text: String, mode: String, serverID: Int?) {
+    /// やり直せたとき: 本文を入れて、残しておいた録音を消す
+    func resolve(_ id: UUID, text: String, mode: String, serverID: Int?, raw: String?) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         removeAudio(items[i])
         items[i].text = text
         items[i].mode = mode
         items[i].serverID = serverID
+        items[i].raw = raw
         items[i].audio = nil
         save()
     }

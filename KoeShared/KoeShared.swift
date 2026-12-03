@@ -25,6 +25,7 @@ enum KoeKeys {
     static let key = "koe.key"
     static let engine = "koe.engine"              // 文字起こしの場所: device（この iPhone）/ pc（自宅 PC）。無ければ KoeSettings.usesDevice が決める
     static let mode = "koe.mode"
+    static let keyboardUsed = "koe.keyboardUsed"  // キーボードから録音したことがあるか（あれば、アプリを開いたときに待機を始める）
     static let modeName = "koe.modeName"
     static let modes = "koe.modes"                   // 選べるモードの一覧（koe-desk から最後に取れたもの、またはこの iPhone の 2 つ。キーボードに渡す）
     static let modeAt = "koe.modeAt"                 // 本体でモードが最後に変わった時刻（キーボードに渡す）
