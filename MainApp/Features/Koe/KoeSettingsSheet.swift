@@ -12,14 +12,16 @@ struct KoeSettingsSheet: View {
     @State private var pasted = ""
     @State private var note = ""
     @State private var noteOK = true
-    @State private var configured = KoeSettings.isConfigured
+    @State private var configured = KoeSettings.hasServer
+    @State private var usesDevice = KoeSettings.usesDevice
     @State private var confirmReset = false
     @State private var appearance = KoeSettings.appearance
 
     var body: some View {
         NavigationStack {
             Form {
-                serverSection
+                if KoeSettings.deviceAvailable { engineSection }
+                if !usesDevice { serverSection }
                 layoutSection
                 appearanceSection
                 guideSection
@@ -40,7 +42,27 @@ struct KoeSettingsSheet: View {
         .presentationDragIndicator(.visible)
     }
 
-    // MARK: 送り先
+    // MARK: 文字起こしの場所
+
+    private var engineSection: some View {
+        Section {
+            Picker("文字起こしの場所", selection: $usesDevice) {
+                Text("この iPhone").tag(true)
+                Text("自宅 PC").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: usesDevice) { _, v in KoeSettings.usesDevice = v }
+            .listRowBackground(KoeTheme.surface)
+        } header: {
+            Text("文字起こしの場所")
+        } footer: {
+            Text(usesDevice
+                 ? "声も文章も、この iPhone の外に出ません。初回だけ日本語のモデルをダウンロードします。「おまかせ」で「えー」などを除いて整えるのは、Apple Intelligence が使える iPhone だけです。"
+                 : "自分の PC で動かす koe-desk に送ります（上級者向け）。")
+        }
+    }
+
+    // MARK: 送り先（自宅 PC）
 
     private var serverSection: some View {
         Section {
@@ -135,8 +157,10 @@ struct KoeSettingsSheet: View {
         Section("使い方") {
             KoeGuideRow(symbol: "keyboard", title: "キーボードから",
                         text: "上の段の右端の録音ボタンで録音、もう一度で停止すると入力欄に入ります。左の「モード」で整え方を選べます。iOS ではキーボードがマイクを使えないので、KoeStyle がマイクを開いて待っている間（画面上部にオレンジの点）だけ、画面を切り替えずに録音できます。待機が切れているときは KoeStyle が開くので、左上の「◀」で戻ってから話してください。「履歴」から過去の文字起こしをタップで入力できます。")
-            KoeGuideRow(symbol: "person.2", title: "会議の議事録",
-                        text: "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。止めると PC が議事録にまとめます。そのまま録っておき、あとで履歴の「形を変える」から議事録にもできます。共有は履歴から。")
+            if !usesDevice {
+                KoeGuideRow(symbol: "person.2", title: "会議の議事録",
+                            text: "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。止めると PC が議事録にまとめます。そのまま録っておき、あとで履歴の「形を変える」から議事録にもできます。共有は履歴から。")
+            }
             KoeGuideRow(symbol: "hand.tap", title: "背面タップ",
                         text: "設定 → アクセシビリティ → タッチ → 背面タップ →「KoeStyle で録音 / 停止」。結果はクリップボードと通知に届きます。")
             KoeGuideRow(symbol: "capsule.portrait", title: "Dynamic Island",

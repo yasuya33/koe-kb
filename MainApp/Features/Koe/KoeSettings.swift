@@ -1,6 +1,6 @@
 //
 //  KoeSettings.swift
-//  koe: 送り先（自宅 PC の koe-desk）の設定。ショートカット用 URL（…/transcribe?k=鍵&mode=…）を貼るだけで埋まる
+//  koe: 文字起こしの場所（この iPhone / 自宅 PC の koe-desk）の設定。PC はショートカット用 URL（…/transcribe?k=鍵&mode=…）を貼るだけで埋まる
 //
 
 import AppIntents
@@ -12,7 +12,24 @@ enum KoeSettings {
     static var key: String? { KoeKeys.defaults.string(forKey: KoeKeys.key) }
     static var mode: String { KoeKeys.defaults.string(forKey: KoeKeys.mode) ?? "auto" }
     static var modeName: String { KoeKeys.defaults.string(forKey: KoeKeys.modeName) ?? "おまかせ" }
-    static var isConfigured: Bool { server != nil && key != nil }
+    /// 自宅 PC の URL を設定してあるか
+    static var hasServer: Bool { server != nil && key != nil }
+    /// そのまま録音できるか（この iPhone で文字起こしするなら設定は要らない）
+    static var isConfigured: Bool { usesDevice || hasServer }
+    /// この iPhone の中で文字起こしできるか（iOS 26 から）
+    static var deviceAvailable: Bool {
+        if #available(iOS 26, *) { return true }
+        return false
+    }
+    /// この iPhone の中で文字起こしするか（false なら自宅 PC）。選んでいなければ、PC の URL があれば PC、無ければこの iPhone
+    static var usesDevice: Bool {
+        get {
+            guard deviceAvailable else { return false }
+            guard let engine = KoeKeys.defaults.string(forKey: KoeKeys.engine) else { return !hasServer }
+            return engine == "device"
+        }
+        set { KoeKeys.defaults.set(newValue ? "device" : "pc", forKey: KoeKeys.engine) }
+    }
     /// 見た目: system（端末に合わせる）/ light / dark
     static var appearance: String {
         get { KoeKeys.defaults.string(forKey: KoeKeys.appearance) ?? "system" }
@@ -66,7 +83,7 @@ enum KoeSettings {
 
     /// 録音を始めたことを PC に知らせ、整形 AI を先に読み込ませる（待たない。失敗しても録音には関係ない）
     static func warm() {
-        guard mode != "raw", let base = server, let k = key, var c = URLComponents(string: base + "/warm") else { return }
+        guard !usesDevice, mode != "raw", let base = server, let k = key, var c = URLComponents(string: base + "/warm") else { return }
         c.queryItems = [.init(name: "k", value: k)]
         guard let url = c.url else { return }
         var req = URLRequest(url: url, timeoutInterval: 10)
@@ -97,7 +114,7 @@ enum KoeSettings {
         set { KoeKeys.defaults.set(newValue, forKey: KoeKeys.keyboardToken) }
     }
 
-    /// 最後に koe-desk から取れたモード一覧（キーボードのモード選択に渡す）
+    /// 最後に取れたモード一覧（キーボードのモード選択に渡す）
     static var cachedModes: [Mode] {
         guard let d = KoeKeys.defaults.data(forKey: KoeKeys.modes),
               let m = try? JSONDecoder().decode([Mode].self, from: d) else { return [] }
@@ -109,8 +126,20 @@ enum KoeSettings {
         let name: String
     }
 
-    /// koe-desk のモード一覧（Tailscale 経由のときだけ取れる）
+    /// この iPhone で文字起こしするときのモード（ID は koe-desk と同じ）
+    static let deviceModes = [Mode(id: "auto", name: "おまかせ"), Mode(id: "raw", name: "そのまま")]
+
+    /// いまの場所で選べるモード一覧。取れたらキーボードにも渡す
     static func fetchModes() async -> [Mode] {
+        let modes = usesDevice ? deviceModes : await pcModes()
+        guard !modes.isEmpty else { return [] }
+        if let d = try? JSONEncoder().encode(modes) { KoeKeys.defaults.set(d, forKey: KoeKeys.modes) }
+        await KoeLocalServer.shared.publishShared()  // ストア版: キーボードに App Group で渡す（個人版は何もしない）
+        return modes
+    }
+
+    /// koe-desk のモード一覧（Tailscale 経由のときだけ取れる）
+    static func pcModes() async -> [Mode] {
         guard let base = server, let k = key, let url = URL(string: base + "/app/api/state") else { return [] }
         var req = URLRequest(url: url, timeoutInterval: 10)
         req.setValue(k, forHTTPHeaderField: "X-Koe-Key")
@@ -118,8 +147,6 @@ enum KoeSettings {
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let st = try? JSONDecoder().decode(State.self, from: data) else { return [] }
-        if let d = try? JSONEncoder().encode(st.modes) { KoeKeys.defaults.set(d, forKey: KoeKeys.modes) }
-        await KoeLocalServer.shared.publishShared()  // ストア版: キーボードに App Group で渡す（個人版は何もしない）
         return st.modes
     }
 }
@@ -128,7 +155,7 @@ enum KoeSettings {
 /// AudioRecordingIntent なので、アプリを開かずにバックグラウンドで録音を始められる（ライブアクティビティが必須）
 struct KoeToggleRecordingIntent: AudioRecordingIntent {
     static let title: LocalizedStringResource = "KoeStyle で録音 / 停止"
-    static let description = IntentDescription("1 回目で録音を始め、もう一度で止めて PC で文字起こしし、結果をクリップボードに入れます。")
+    static let description = IntentDescription("1 回目で録音を始め、もう一度で止めて文字起こしし、結果をクリップボードに入れます。")
 
     init() {}
 

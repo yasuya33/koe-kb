@@ -137,7 +137,7 @@ private struct KoeHistoryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(entry.audio != nil ? "PC に送れなかった録音（タップして送り直す）" : entry.text)
+            Text(entry.audio != nil ? "文字起こしできなかった録音（タップしてやり直す）" : entry.text)
                 .font(.body)
                 .foregroundStyle(entry.audio != nil ? KoeTheme.recording : KoeTheme.textPrimary)
                 .lineLimit(2)
@@ -192,7 +192,7 @@ private struct KoeEntryDetail: View {
                                 .foregroundStyle(KoeTheme.recording)
                         }
                         if e.audio != nil {
-                            Label("PC に送れなかった録音です。PC の koe-desk と Tailscale がオンになったら送り直してください。音声ファイルのまま共有（AirDrop など）もできます。",
+                            Label("文字起こしできなかった録音です。\(KoeSettings.usesDevice ? "" : "PC の koe-desk と Tailscale がオンになったら")やり直してください。音声ファイルのまま共有（AirDrop など）もできます。",
                                   systemImage: "exclamationmark.arrow.triangle.2.circlepath")
                                 .font(.footnote)
                                 .foregroundStyle(KoeTheme.textSecondary)
@@ -221,7 +221,7 @@ private struct KoeEntryDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .background(KoeTheme.background.ignoresSafeArea())
         .sensoryFeedback(.success, trigger: copied) { _, now in now }
-        .task { modes = await KoeSettings.fetchModes().filter { $0.id != "auto" } }
+        .task { modes = await KoeSettings.pcModes().filter { $0.id != "auto" } }
     }
 
     private func actionBar(_ e: KoeEntry) -> some View {
@@ -274,18 +274,18 @@ private struct KoeEntryDetail: View {
     private func unsentBar(_ e: KoeEntry, audio: URL) -> some View {
         HStack(spacing: 10) {
             Button {
-                working = "PC に送り直しています…（長い録音は数分かかります）"
+                working = "文字起こしをやり直しています…（長い録音は数分かかります）"
                 failure = nil
                 Task {
                     do {
                         try await KoeRecorder.shared.resend(e)
                     } catch {
-                        failure = "まだ送れませんでした: \(error.localizedDescription)"
+                        failure = "まだ文字起こしできませんでした: \(error.localizedDescription)"
                     }
                     working = nil
                 }
             } label: {
-                Label("送り直す", systemImage: "arrow.clockwise")
+                Label("やり直す", systemImage: "arrow.clockwise")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)

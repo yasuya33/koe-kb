@@ -13,7 +13,7 @@ struct KoeEntry: Codable, Identifiable, Hashable, Sendable {
     var mode: String        // 整え方（koe-desk が返した名前。例:「整文（おまかせ）」）
     let seconds: Double     // 録音の長さ
     var serverID: Int?      // koe-desk の履歴の番号（あとから形を変えるのに使う）
-    var audio: String?      // PC に送れなかった録音のファイル名（送り直すと消える）
+    var audio: String?      // 文字起こしできなかった録音のファイル名（やり直すと消える）
 
     /// 一覧の 2 行目:「14:03・議事録・32分」
     var meta: String {
@@ -68,7 +68,7 @@ final class KoeHistory: ObservableObject {
         insert(KoeEntry(id: UUID(), date: Date(), text: text, mode: mode, seconds: seconds, serverID: serverID))
     }
 
-    /// PC に送れなかった録音を残す（一時フォルダから移す）。残せたら true
+    /// 文字起こしできなかった録音を残す（一時フォルダから移す）。残せたら true
     func keepUnsent(_ file: URL, seconds: Double) -> Bool {
         let name = "\(UUID().uuidString).m4a"
         let dest = Self.audioURL(name)

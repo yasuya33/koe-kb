@@ -62,6 +62,7 @@ struct KoeHomeView: View {
             Task {
                 await loadModes()
                 await rec.resumeStandbyIfWanted()  // 送り先を設定した直後にも待機を始める（キーボードのマイクで画面を切り替えずに済むように）
+                await rec.prepareDeviceSpeech()
             }
         }) {
             KoeSettingsSheet()
@@ -74,6 +75,7 @@ struct KoeHomeView: View {
         .task {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             await loadModes()
+            await rec.prepareDeviceSpeech()
         }
     }
 
@@ -250,7 +252,7 @@ struct KoeHomeView: View {
                     .sensoryFeedback(.success, trigger: copied) { _, now in now }
                 }
             }
-            Text(e.audio != nil ? "PC に送れなかった録音です。下の「履歴」から送り直せます" : e.text)
+            Text(e.audio != nil ? "文字起こしできなかった録音です。下の「履歴」からやり直せます" : e.text)
                 .font(.body)
                 .foregroundStyle(KoeTheme.textPrimary)
                 .lineLimit(expanded ? nil : 4)

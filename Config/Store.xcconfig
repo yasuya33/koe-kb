@@ -2,7 +2,7 @@
 // 使い方: xcodebuild ... -xcconfig Config/Store.xcconfig
 //   （.github/workflows/build-store.yml と scripts/app-store-release.sh が付ける）
 // 個人版の値は azooKey.xcodeproj のプロジェクト設定（KOE_BUNDLE_ID など）にあり、ここで上書きする。
-// -xcconfig は全ターゲット（Swift パッケージも）に効くので、ここでは KOE_* の変数と、本体・拡張にしか効かない設定だけを書く。
+// -xcconfig は全ターゲット（Swift パッケージも）に効くので、ここでは KOE_* の変数と、全ターゲットに効いてよい設定だけを書く。
 
 // 仮の値（未決定）。決まったらこの 3 行を直す。最初のアップロードの後は Bundle ID を変えられない。
 // 表示名を変えるときは Resources/InfoPlist.xcstrings の ja（CFBundleDisplayName・CFBundleName）も直す（Info.plist より優先される）。
@@ -13,6 +13,9 @@ KOE_DISPLAY_NAME = KoeStyle
 
 // 本体を開く URL スキーム（個人版と本家 azooKey は azooKey。同じスキームのアプリが同じ iPhone にあると、どれが開くか決まらない）
 KOE_URL_SCHEME = koestyle
+
+// iPhone の中の文字起こし（SpeechTranscriber）が iOS 26 からなので、ストア版は入れた人が必ず使えるように iOS 26 以降だけにする
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
 
 // コンパイルフラグ（プロジェクト設定の SWIFT_ACTIVE_COMPILATION_CONDITIONS に足される。パッケージには届かない）:
 // 非公開 API（KoeHostReturn）とループバックの窓口（KoeLocalServer）を外し、キーボードとの受け渡しを App Group にする

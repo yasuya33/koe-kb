@@ -447,7 +447,7 @@ struct KoePanelView<Extension: ApplicationSpecificKeyboardViewExtension>: View {
                             Divider().padding(.leading, 16)
                         }
                         if modes.count <= 1 {
-                            note("モードの一覧は、KoeStyle アプリを PC とつながった状態で一度開くと出ます")
+                            note("モードの一覧は、KoeStyle アプリを一度開くと出ます（自宅 PC を使うときは、PC とつながった状態で）")
                         }
                     }
                 }

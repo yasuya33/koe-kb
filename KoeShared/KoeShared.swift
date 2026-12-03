@@ -23,9 +23,10 @@ enum KoeKeys {
     static let pendingSince = "koe.pendingSince"  // キーボードのマイクを押した時刻
     static let server = "koe.server"              // https://<PC>.ts.net
     static let key = "koe.key"
+    static let engine = "koe.engine"              // 文字起こしの場所: device（この iPhone）/ pc（自宅 PC）。無ければ KoeSettings.usesDevice が決める
     static let mode = "koe.mode"
     static let modeName = "koe.modeName"
-    static let modes = "koe.modes"                   // 最後に koe-desk から取れたモード一覧（キーボードに渡す）
+    static let modes = "koe.modes"                   // 選べるモードの一覧（koe-desk から最後に取れたもの、またはこの iPhone の 2 つ。キーボードに渡す）
     static let modeAt = "koe.modeAt"                 // 本体でモードが最後に変わった時刻（キーボードに渡す）
     static let keyboardToken = "koe.keyboardToken"   // キーボード用の窓口の合言葉（キーボードが作って渡してくる）
     // ストア版の受け渡し（App Group）。キーボード側（KoeResultWatcher.swift・KoeBar.swift）にも同じ名前がある
@@ -83,7 +84,7 @@ struct KoeAttributes: ActivityAttributes {
 /// ライブアクティビティの停止ボタン。perform は本体アプリの中で動く（ウィジェット側では何もしない）
 struct KoeStopRecordingIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "録音を止める"
-    static let description = IntentDescription("録音を止めて、PC で文字起こしします。")
+    static let description = IntentDescription("録音を止めて、文字起こしします。")
 
     init() {}
 

@@ -1,6 +1,6 @@
 //
 //  KoeRecorder.swift
-//  koe: 録音 → 自宅 PC の koe-desk に送る → クリップボードと通知とキーボードへ。
+//  koe: 録音 → 文字起こし（この iPhone の中か、自宅 PC の koe-desk）→ クリップボードと通知とキーボードへ。
 //
 //  キーボード拡張は iOS の決まりでマイクを使えないので、録音は本体が行う。
 //  毎回本体の画面に飛ばないように「待機セッション」を持つ: キーボードのマイクで一度本体を開くと、
@@ -16,7 +16,7 @@ import UIKit
 import UserNotifications
 
 enum KoeError: LocalizedError {
-    case noMic, recordFailed, noActivity, noServer, server(Int)
+    case noMic, recordFailed, noActivity, noServer, server(Int), noDeviceSpeech
 
     var errorDescription: String? {
         switch self {
@@ -25,6 +25,7 @@ enum KoeError: LocalizedError {
         case .noActivity: return "ライブアクティビティを出せないので録音できません（設定 → KoeStyle → ライブアクティビティをオン）"
         case .noServer: return "送り先が未設定です（KoeStyle の「声」タブで URL を貼ってください）"
         case .server(let code): return "PC の処理に失敗しました（\(code)）。koe-desk が起動しているか、Tailscale がオンか確認してください"
+        case .noDeviceSpeech: return "この iPhone では日本語の音声認識を使えません（設定で自宅 PC を選べます）"
         }
     }
 }
@@ -494,7 +495,7 @@ final class KoeRecorder: ObservableObject {
             return
         }
         uploads += 1
-        status = "PC で文字起こし中…"
+        status = "文字起こし中…"
         updateActivity(phase: "processing", message: "文字起こし中…")
         // 画面を離れていても送り終えられるように、少しだけ（約 30 秒）動き続ける時間をもらう
         let bg = BackgroundTaskBox()
@@ -507,7 +508,8 @@ final class KoeRecorder: ObservableObject {
                     return
                 }
                 r.log("バックグラウンドの時間切れ")
-                r.notify(title: "KoeStyle: 時間切れ", body: "PC の処理が長いので待ちきれませんでした。結果は koe-desk の履歴にあります")
+                r.notify(title: "KoeStyle: 時間切れ", body: KoeSettings.usesDevice ? "文字起こしが終わっていません。KoeStyle を開いてください"
+                             : "PC の処理が長いので待ちきれませんでした。結果は koe-desk の履歴にあります")
                 r.finishActivity("時間切れ")
                 bg.end()
             }
@@ -543,13 +545,14 @@ final class KoeRecorder: ObservableObject {
             uploads -= 1
         }
         do {
-            log("PC へ送信")
+            let place = KoeSettings.usesDevice ? "この iPhone" : "PC"
+            log("\(place)で文字起こし")
             let sent = Date()
-            let r = try await upload(url, seconds: seconds)
+            let r = try await transcribe(url, seconds: seconds)
             let (text, note) = (r.text, r.note)
             let hasMore = isRecording || uploads > 1  // キーボードが次の結果も待てるように
             let took = String(format: "%.1f 秒", Date().timeIntervalSince(sent))
-            log("PC から返事（\(text.count) 文字・全体 \(took)\(r.timing.isEmpty ? "" : "・PC: \(r.timing)")\(note.isEmpty ? "" : "・整形なし")）")
+            log("\(place)の結果（\(text.count) 文字・全体 \(took)\(r.timing.isEmpty ? "" : "・PC: \(r.timing)")\(note.isEmpty ? "" : "・整形なし")）")
             if text.isEmpty {
                 status = "声が聞き取れませんでした"
                 postFailedIfLast()
@@ -575,22 +578,22 @@ final class KoeRecorder: ObservableObject {
             }
             finishActivity(text.isEmpty ? status : (fromKeyboard ? "入力しました" : "コピーしました"))
         } catch {
-            log("送信失敗: \(error.localizedDescription)")
+            log("文字起こし失敗: \(error.localizedDescription)")
             status = error.localizedDescription
-            // 録音は消さずに履歴に残す（PC につながったら送り直せる）。会議を丸ごと失わないように
+            // 録音は消さずに履歴に残す（PC につながったとき・モデルが用意できたときにやり直せる）。会議を丸ごと失わないように
             let kept = KoeHistory.shared.keepUnsent(url, seconds: seconds)
             postFailedIfLast()
-            notify(title: "KoeStyle: 送れませんでした",
-                   body: kept ? "録音は履歴に残しました。PC につながったら送り直せます（\(status)）" : status)
-            finishActivity("送れませんでした")
+            notify(title: "KoeStyle: 文字起こしできませんでした",
+                   body: kept ? "録音は履歴に残しました。あとでやり直せます（\(status)）" : status)
+            finishActivity("文字起こしできませんでした")
         }
         closeOneShotIfDone()
     }
 
-    /// 送れなかった録音を、履歴の全文画面から送り直す
+    /// 文字起こしできなかった録音を、履歴の全文画面からやり直す
     func resend(_ e: KoeEntry) async throws {
         guard let name = e.audio else { return }
-        let r = try await upload(KoeHistory.audioURL(name), seconds: e.seconds)
+        let r = try await transcribe(KoeHistory.audioURL(name), seconds: e.seconds)
         KoeHistory.shared.resolve(e.id, text: r.text.isEmpty ? "（声が聞き取れませんでした）" : r.text,
                                   mode: r.mode, serverID: r.serverID)
     }
@@ -615,8 +618,39 @@ final class KoeRecorder: ObservableObject {
         status = "リセットしました"
     }
 
-    /// koe-desk の返事: 本文・失敗メモ・整え方の名前・履歴の番号
-    private func upload(_ fileURL: URL, seconds: Double) async throws -> (text: String, note: String, mode: String, serverID: Int?, timing: String) {
+    /// 文字起こしの結果: 本文・失敗メモ・整え方の名前・koe-desk の履歴の番号と時間の内訳（PC だけ）
+    private typealias Transcript = (text: String, note: String, mode: String, serverID: Int?, timing: String)
+
+    /// 設定した場所（この iPhone / 自宅 PC）で文字起こしする
+    private func transcribe(_ fileURL: URL, seconds: Double) async throws -> Transcript {
+        guard #available(iOS 26, *), KoeSettings.usesDevice else { return try await upload(fileURL, seconds: seconds) }
+        let polishes = KoeSettings.mode != "raw"
+        let raw = try await KoeDevice.transcribe(fileURL)
+        guard polishes, !raw.isEmpty else { return (raw, "", "そのまま", nil, "") }
+        if let text = await KoeDevice.polish(raw) { return (text, "", "おまかせ", nil, "") }
+        return (raw, "整形なし", "そのまま", nil, "")
+    }
+
+    /// この iPhone で文字起こしするとき、日本語のモデルを先に用意する（初回だけ OS がダウンロードする。PC を使うときは何もしない）
+    func prepareDeviceSpeech() async {
+        guard #available(iOS 26, *), KoeSettings.usesDevice else { return }
+        let preparing = "音声認識の準備中（初回だけ、日本語のモデルをダウンロードします）"
+        guard status != preparing else { return }
+        do {
+            guard let request = try await KoeDevice.modelRequest() else { return }
+            status = preparing
+            log("日本語のモデルをダウンロード")
+            try await request.downloadAndInstall()
+            log("日本語のモデルを用意できた")
+            if status == preparing { status = "待機中" }
+        } catch {
+            log("日本語のモデルを用意できない: \(error.localizedDescription)")
+            status = "音声認識を準備できませんでした。Wi-Fi につないで開き直してください（\(error.localizedDescription)）"
+        }
+    }
+
+    /// koe-desk に送って文字起こしする
+    private func upload(_ fileURL: URL, seconds: Double) async throws -> Transcript {
         guard let url = KoeSettings.transcribeURL() else { throw KoeError.noServer }
         // 返事を待つ時間は録音の長さに合わせる（1 時間の会議は文字起こしと議事録づくりで十数分かかることがある）
         // 下限 180 秒: PC が会議やファイルを処理中だと、短い音声も Whisper の順番待ちになる

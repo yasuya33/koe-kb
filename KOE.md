@@ -1,11 +1,11 @@
 # koe-kb — azooKey ＋ koe（声で入力）
 
-[azooKey](https://github.com/azooKey/azooKey)（MIT License, © Keita Miwa (ensan)）を土台にした個人用の試作。日本語のフリック・ローマ字入力と漢字変換はそのまま使え、それに自宅 PC の koe-desk（Whisper ＋ Ollama。非公開）で文字起こし・整形する「声」の入力を足している。標準辞書は azooKey_dictionary_storage（Apache-2.0）。
+[azooKey](https://github.com/azooKey/azooKey)（MIT License, © Keita Miwa (ensan)）を土台にした個人用の試作。日本語のフリック・ローマ字入力と漢字変換はそのまま使え、それに「声」の入力を足している。文字起こしと整形は、自宅 PC の koe-desk（Whisper ＋ Ollama。非公開）か、iPhone の中（iOS 26 以降）で行う。標準辞書は azooKey_dictionary_storage（Apache-2.0）。
 
 ## koe で足したもの
 | 場所 | 中身 |
 |---|---|
-| `MainApp/Features/Koe/` | 「声」の画面（録音ボタン・モード・送り先と入力方法の設定・動作ログ）、録音 → koe-desk に送信 → クリップボードと通知、背面タップ用の「koe で録音 / 停止」（AudioRecordingIntent） |
+| `MainApp/Features/Koe/` | 「声」の画面（録音ボタン・モード・送り先と入力方法の設定・動作ログ）、録音 → 文字起こし（koe-desk に送信、または `KoeDevice.swift` で iPhone の中）→ クリップボードと通知、背面タップ用の「koe で録音 / 停止」（AudioRecordingIntent） |
 | `KoeShared/` | 本体とウィジェットで共有: App Group のキー、ライブアクティビティの型、停止ボタンの動作 |
 | `KoeWidget/` | Dynamic Island / ロック画面の録音表示と「停止」ボタン（ウィジェット拡張） |
 | `Keyboard/Display/KoeResultWatcher.swift` | タブバーのマイクで本体を開いた後、結果が届いたら入力欄に自動で入れる |
@@ -17,12 +17,22 @@
 - 本家との差分を小さく保つため、azooKey 側のファイルの変更は最小限（タブバーの既定、キーボードのライフサイクルに 3 行、`action` と `variableStates` の private 外し、表示名・ID・entitlements、お知らせを空にする 1 行、本体のタブとチュートリアルを外す `AppRootView.swift`・`AppTabView.swift`、ストア版のために `SharedStore` の App Group を Info.plist から・キーボードの Bundle ID を本体の Bundle ID から作る 2 行、Custard の `launch_application` の URL スキーム 1 行、ストア版で上流の Google フォームへ送らないための `ReportSubmissionHelper.swift`・`KeyboardActionManager+Reporting.swift` の `#if`・`ResultBar.swift` のメニューの `if`・`sendSharedWord` の 1 行、ストア版で azooKey のロゴを出さない `TabBarButton.swift`・`OpenSourceSoftwaresLicenseView.swift` の数行、`InfoPlist.xcstrings` の英語の連絡先の説明文から azooKey を外した 1 行、`scripts/app-store-release.sh` の `-xcconfig`・Team ID）。
 - 本体アプリは「声」の画面だけ。azooKey の使い方・着せ替え・拡張・設定のタブ、初回のチュートリアル、キーボードと本体のお知らせ（`AzooKeyMessageProvider.messages` を空に）は出さない。azooKey の設定で触れるのは、声の設定シートの「入力方法」（日本語・英語のフリック / ローマ字）だけ。新しく入れた場合、ほかは既定になる。以前に azooKey の画面で変えた値（ライブ変換・Zenzai など）は残り、画面からは戻せない。azooKey の画面のコードは本家との差分を小さくするため消さずに残している（カスタムタブのファイルを開いたときの読み込み画面と、本家の UI テストも残っている。UI テストは消したタブを前提にしているので失敗する）。
 
+## 文字起こしの場所（この iPhone / 自宅 PC）
+- 設定シートの「文字起こしの場所」で選ぶ（`KoeSettings.usesDevice`）。**選んでいなければ、PC の URL があれば PC、無ければこの iPhone。** 個人版もストア版も同じ作りで、PC の URL を設定済みの個人版は今までどおり PC を使う。
+- **この iPhone**（`KoeDevice.swift`、iOS 26 以降）
+  - 文字起こし: `SpeechTranscriber`（日本語）。動かない機種（iPhone 11 など）は `DictationTranscriber`。日本語のモデルは初回に OS がダウンロードする（アプリを開いたときに始める）。
+  - 整形: モードが「おまかせ」のとき、Foundation Models（Apple Intelligence の対応機種だけ）で言いよどみを除いて句読点を整える。使えない・裏での制限・1,500 文字超・元から離れた結果（`KoePolishCheck.swift`。AI が質問に答えた、要約したなど）のときは、そのままの文字起こしを使う（「整形なし」と出る）。
+  - モードは「おまかせ」と「そのまま」だけ。議事録と、履歴の「形を変える」は PC だけ。
+- 文字起こしできなかった録音は、どちらの場所でも履歴に残り、あとでやり直せる（やり直すときは、そのとき選んでいる場所を使う）。
+- **未確認（実機でだけ分かる）:** 日本語の精度、待機中（裏）で文字起こしと整形が動くか、録音アプリが裏で約 50 秒で止められないか。
+
 ## 個人版とストア版（同じコードから 2 種類）
 - **個人版**（今までどおり、Sideloadly で入れる）: `build-ipa.yml`。`Config/Store.xcconfig` は読まない。
 - **ストア版**（App Store 向け、準備中）: `xcodebuild ... -xcconfig Config/Store.xcconfig` で作る。CI は `build-store.yml`（`store/**` への push、または手動。main への push では走らせず、個人版のビルドと macOS の空きを取り合わない）で、署名なしでビルドして次を確かめ、`koestyle-store-unsigned.ipa` を作る（署名が無いので、このままでは入れられない）。
   - 非公開 API の文字列がどの実行ファイルにも無いこと
   - Bundle ID・App Group・URL スキーム・コンパイルフラグ（個人版の値が今までどおりであることも）
   - キーボードの Info.plist に ATS の例外が無いこと
+  - 整形の結果の確認（`KoePolishCheck.swift`）が正しく弾くこと（`scripts/koe-polish-check/main.swift`）
 - 署名と App Store Connect へのアップロードは、有料の Developer Program に登録してから `scripts/app-store-release.sh` で行う（`-xcconfig` は付くようにした。Team ID は `APP_STORE_TEAM_ID` で必ず渡す）。
 
 | 切り替わるもの | 個人版 | ストア版 | どこで |
@@ -31,6 +41,7 @@
 | App Group | `group.com.yasuya.koekb` | `group.$(KOE_BUNDLE_ID)` | `KOE_APP_GROUP`。Swift とパッケージは Info.plist の `KoeAppGroup` から読む（フラグ不要） |
 | 表示名 | KoeStyle | 仮に KoeStyle | `KOE_DISPLAY_NAME` → 3 つの Info.plist の `CFBundleDisplayName`。ただし本体の名前は `Resources/InfoPlist.xcstrings` の ja（`CFBundleDisplayName`・`CFBundleName` = KoeStyle）が優先されるので、名前を変えるときはそちらも直す |
 | URL スキーム（キーボードのマイクで本体を開く） | `azooKey` | `koestyle` | `KOE_URL_SCHEME` → 本体の `CFBundleURLSchemes` と Info.plist の `KoeURLScheme`（キーボード・Custard の `launch_application`・`AppRouter` が読む） |
+| 最小の iOS | 本体・ウィジェット 18.0、キーボード 17.6 | 26.0（iPhone の中の文字起こしが iOS 26 からなので、入れた人が必ず使えるように） | `IPHONEOS_DEPLOYMENT_TARGET`（`Store.xcconfig` が全ターゲットを上書き） |
 | entitlements | ターゲットごとの 3 ファイル | `Config/Store.entitlements`（中で `$(KOE_APP_GROUP)`） | 3 つのターゲットの `CODE_SIGN_ENTITLEMENTS = $(KOE_ENTITLEMENTS:default=<個人版のファイル>)`（パッケージには効かない） |
 | キーボードの Info.plist | `Keyboard/Info.plist` | `Keyboard/Info.store.plist`（`NSAllowsArbitraryLoads` なし） | `KOE_PLIST_SUFFIX`。2 つの差は ATS だけで、CI がずれを検査する |
 | 本体の Info.plist | `MainApp/Info.plist` | `MainApp/Info.store.plist`（azooKey の書類の型 `azooKey.custard`・`azooKey.json` と書類ブラウザを宣言しない。`CFBundleName` は表示名、URL 名は Bundle ID） | `KOE_PLIST_SUFFIX`。決めた差のほかは同じことを CI が検査する |
