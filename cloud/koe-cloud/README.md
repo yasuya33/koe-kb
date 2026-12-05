@@ -13,7 +13,7 @@ KoeStyle の個人版で「クラウド（OpenAI・自分の中継）」を選�
 
 1. **OpenAI の API キーを作る**
    https://platform.openai.com/api-keys で「Create new secret key」を押し、表示されたキー（`sk-` で始まる文字列）をコピーします。
-   OpenAI の Billing で、前払い（クレジットのチャージ）を少額（例: 10 ドル）にしておくと、万一合言葉が漏れても使われるのはその額までです。
+   OpenAI の Billing でクレジットをチャージします（前払い。無いと OpenAI が 429 を返して使えません）。少額（例: 10 ドル）にしておくと、万一合言葉が漏れても使われるのはその額までです。
 
 2. **Cloudflare にログインする**（無料のアカウントで足ります）
 
@@ -42,10 +42,10 @@ KoeStyle の個人版で「クラウド（OpenAI・自分の中継）」を選�
    聞かれたら、手順 1 のキーを貼り付けて Enter を押します。続けて、合言葉を作って入れます。
 
    ```powershell
-   $t = -join ((48..57) + (97..122) | Get-Random -Count 32 | ForEach-Object { [char]$_ }); $t | Set-Clipboard; $t | npx wrangler secret put APP_TOKEN
+   $t = -join ((48..57) + (97..122) | Get-Random -Count 32 | ForEach-Object { [char]$_ }); [IO.File]::WriteAllText("$PWD\s.json", "{`"APP_TOKEN`":`"$t`"}"); npx wrangler secret bulk s.json; Remove-Item s.json; $t | Set-Clipboard
    ```
 
-   作った合言葉は、クリップボードにも入っています。
+   作った合言葉は、クリップボードにも入っています（PowerShell から `secret put` に直接流すと改行が混ざって合わなくなるので、JSON ファイル経由で入れます）。
 
 5. **中継を公開する**
 
