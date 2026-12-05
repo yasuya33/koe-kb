@@ -57,10 +57,11 @@ final class KoeMinutes {
     private var notes: [String] = []  // 区切りの要約
     private var failed = false
     private var chain: Task<Void, Never>?
-    private var engine = KoeLLM.Engine.apple  // 区切りの要約に使う AI（録音中は Apple の言語モデルだけ）
+    private var engine: KoeLLM.Engine  // 区切りの要約に使う AI（録音中は GPU を使わない: Apple の言語モデル、無い機種は Qwen を CPU で、クラウドならクラウド）
 
     init(style: Style) {
         self.style = style
+        engine = KoeLLM.pick(allowLocal: false)
     }
 
     /// 録音中: 区切りのファイルを文字にし、たまった分を要約しておく（1 つずつ順に）
@@ -74,7 +75,7 @@ final class KoeMinutes {
                 let text = try await KoeDevice.transcribe(url, seconds: seconds)
                 transcript += text
                 pending += text
-                await summarizePending(all: false)  // 録音中: 画面を閉じても落ちない Apple の言語モデルで
+                await summarizePending(all: false)  // 録音中: 画面を閉じても落ちない AI で（engine を参照）
             } catch {
                 failed = true
             }
@@ -115,7 +116,7 @@ final class KoeMinutes {
                                                seconds: 60, maxTokens: 1200) {
                 return text
             }
-            guard let n = KoeLLM.next(after: engine) else { return nil }
+            guard let n = KoeLLM.next(after: engine, allowLocal: allowLocal) else { return nil }
             engine = n
         }
         await summarizePending(all: true)

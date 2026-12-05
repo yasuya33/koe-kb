@@ -117,7 +117,7 @@ enum KoeDevice {
                                                seconds: 15, maxTokens: min(2000, raw.count + 200)) {
                 return KoePolishCheck.isFaithful(raw: raw, polished: text) ? text : nil
             }
-            guard let n = await KoeLLM.next(after: engine) else { return nil }
+            guard let n = await KoeLLM.next(after: engine, allowLocal: true) else { return nil }
             engine = n  // 使えなかったら次の候補で（クラウド → 端末内）
         }
     }

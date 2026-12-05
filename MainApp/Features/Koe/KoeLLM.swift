@@ -55,9 +55,9 @@ enum KoeLLM {
     }
 
     /// 使えなかったときの次の候補（無ければ nil）。クラウド → 端末内（Apple Intelligence か、無ければ Qwen を CPU で）→ Apple Intelligence
-    @MainActor static func next(after e: Engine) -> Engine? {
+    @MainActor static func next(after e: Engine, allowLocal: Bool = false) -> Engine? {
         switch e {
-        case .cloud: pick(allowLocal: false, cloud: false)
+        case .cloud: pick(allowLocal: allowLocal, cloud: false)
         case .local: appleAvailable ? .apple : nil
         case .apple: nil
         }
