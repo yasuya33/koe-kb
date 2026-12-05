@@ -127,7 +127,13 @@ enum KoeSettings {
     }
 
     /// この iPhone で文字起こしするときのモード（ID は koe-desk と同じ）
-    static let deviceModes = [Mode(id: "auto", name: "おまかせ"), Mode(id: "raw", name: "そのまま")]
+    static let deviceModes = [Mode(id: "auto", name: "おまかせ"), Mode(id: "raw", name: "そのまま"), Mode(id: "minutes", name: "議事録")]
+
+    /// 整形・議事録に使う高性能モデル（nil なら Apple の言語モデル）
+    static var localModel: KoeLocalModel? {
+        get { KoeKeys.defaults.string(forKey: KoeKeys.localModel).flatMap(KoeLocalModel.init(rawValue:)) }
+        set { KoeKeys.defaults.set(newValue?.rawValue, forKey: KoeKeys.localModel) }
+    }
 
     /// いまの場所で選べるモード一覧。取れたらキーボードにも渡す
     static func fetchModes() async -> [Mode] {

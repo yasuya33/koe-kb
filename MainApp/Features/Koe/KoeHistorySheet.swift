@@ -259,6 +259,19 @@ private struct KoeEntryDetail: View {
                 .tint(KoeTheme.processing)
                 .accessibilityLabel("整える前の文字起こしに戻す")
             }
+            // この iPhone で: 文字起こしを議事録にする（裏で作れなかったときや、あとから議事録にしたいとき）
+            if KoeSettings.usesDevice, e.mode != "議事録", !e.text.isEmpty {
+                Button {
+                    makeMinutes(e)
+                } label: {
+                    Label("議事録", systemImage: "list.bullet.rectangle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(KoeTheme.processing)
+                .disabled(working != nil)
+                .accessibilityLabel("議事録にする")
+            }
             // koe-desk に原文があるときだけ（Tailscale 経由でつながっているとモード一覧が取れる）
             if e.serverID != nil, !modes.isEmpty {
                 Menu {
@@ -317,6 +330,22 @@ private struct KoeEntryDetail: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial)
+    }
+
+    /// この iPhone の AI で議事録にする（整える前の文があればそちらから。元の文は「元の言葉」で戻せる）
+    private func makeMinutes(_ e: KoeEntry) {
+        guard #available(iOS 26, *) else { return }
+        let source = e.raw ?? e.text
+        working = "議事録にしています…（長い会議は数分かかります。画面を開いたままにしてください）"
+        failure = nil
+        Task {
+            if let minutes = await KoeMinutes.make(from: source) {
+                history.update(e.id, text: minutes, mode: "議事録", raw: source)
+            } else {
+                failure = "議事録にできませんでした。Apple Intelligence がオンか確かめて、画面を開いたままもう一度試してください"
+            }
+            working = nil
+        }
     }
 
     private func reformat(_ e: KoeEntry, _ m: KoeSettings.Mode) {

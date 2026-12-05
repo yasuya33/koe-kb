@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C0E1000000000000000000B2 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = C0E1000000000000000000A2 /* MLXLLM */; };
+		C0E1000000000000000000B3 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = C0E1000000000000000000A3 /* MLXLMCommon */; };
+		C0E1000000000000000000B4 /* Transformers in Frameworks */ = {isa = PBXBuildFile; productRef = C0E1000000000000000000A4 /* Transformers */; };
 		AA0774002026101800000001 /* AzooKeyUtils in Frameworks */ = {isa = PBXBuildFile; productRef = AA0774002026101800000002 /* AzooKeyUtils */; };
 		AA2700012026091700000001 /* KeyboardViews in Frameworks */ = {isa = PBXBuildFile; productRef = AA2700012026091700000002 /* KeyboardViews */; };
 		1A2E58542951EC87004F959B /* (null) in Sources */ = {isa = PBXBuildFile; };
@@ -194,6 +197,9 @@
 				1AF306022A00070000B4DAC3 /* KanaKanjiConverterModule in Frameworks */,
 				1A7F37882A6A1A90009AC382 /* KeyboardViews in Frameworks */,
 				1AED0A5F2A6D22C3005B87E5 /* AzooKeyUtils in Frameworks */,
+				C0E1000000000000000000B2 /* MLXLLM in Frameworks */,
+				C0E1000000000000000000B3 /* MLXLMCommon in Frameworks */,
+				C0E1000000000000000000B4 /* Transformers in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -361,6 +367,9 @@
 				1A7F37822A69874C009AC382 /* KeyboardThemes */,
 				1A7F37872A6A1A90009AC382 /* KeyboardViews */,
 				1AED0A5E2A6D22C3005B87E5 /* AzooKeyUtils */,
+				C0E1000000000000000000A2 /* MLXLLM */,
+				C0E1000000000000000000A3 /* MLXLMCommon */,
+				C0E1000000000000000000A4 /* Transformers */,
 			);
 			productName = MainApp;
 			productReference = 1A3DC1C22500D44A002CAA93 /* azooKey.app */;
@@ -505,6 +514,7 @@
 			);
 			mainGroup = 1A3DC1B92500D44A002CAA93;
 			packageReferences = (
+				C0E1000000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
 			);
 			productRefGroup = 1A3DC1C32500D44A002CAA93 /* Products */;
 			projectDirPath = "";
@@ -1164,7 +1174,32 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		C0E1000000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/ml-explore/mlx-swift-lm";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 3.33.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		C0E1000000000000000000A2 /* MLXLLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0E1000000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLLM;
+		};
+		C0E1000000000000000000A3 /* MLXLMCommon */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0E1000000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLMCommon;
+		};
+		C0E1000000000000000000A4 /* Transformers */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Transformers;
+		};
 		AA0774002026101800000002 /* AzooKeyUtils */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AzooKeyUtils;

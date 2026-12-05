@@ -106,10 +106,11 @@ final class KoeHistory: ObservableObject {
     }
 
     /// あとから形を変えたとき（koe-desk に原文が残っているので、「そのまま」を選べば元に戻せる）
-    func update(_ id: UUID, text: String, mode: String) {
+    func update(_ id: UUID, text: String, mode: String, raw: String? = nil) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].text = text
         items[i].mode = mode
+        if let raw { items[i].raw = raw }
         save()
     }
 

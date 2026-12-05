@@ -16,7 +16,7 @@ import UIKit
 import UserNotifications
 
 enum KoeError: LocalizedError {
-    case noMic, recordFailed, noActivity, noServer, server(Int), noDeviceSpeech, noVoice, timeout
+    case noMic, recordFailed, noActivity, noServer, server(Int), noDeviceSpeech, noVoice, timeout, noLocalModel
 
     var errorDescription: String? {
         switch self {
@@ -28,6 +28,7 @@ enum KoeError: LocalizedError {
         case .noDeviceSpeech: return "この iPhone では日本語の音声認識を使えません（設定で自宅 PC を選べます）"
         case .noVoice: return "声が聞き取れませんでした"
         case .timeout: return "時間内に終わりませんでした"
+        case .noLocalModel: return "高性能モデルを用意できませんでした"
         }
     }
 }
@@ -40,6 +41,8 @@ final class KoeTapWriter: @unchecked Sendable {
     private var rate: Double = 16000
     private let levelLock = NSLock()  // 画面が 30Hz で読むので、書き込み（AAC 変換）のロックとは分ける
     private var _level: Float = 0     // 音量（0〜1）。画面の波形に使う（画面は録音中だけ読む）
+    private var segment: AVAudioFile?  // 議事録: 数分ごとの区切りのファイル（録音中に文字起こしと要約を進める）
+    private var segmentFrames: AVAudioFramePosition = 0
 
     var level: Float { levelLock.withLock { _level } }
 
@@ -53,6 +56,16 @@ final class KoeTapWriter: @unchecked Sendable {
             let secs = Double(frames) / rate
             file = nil  // 解放でファイルが確定する
             frames = 0
+            return secs
+        }
+    }
+
+    /// 区切りのファイルを替える（nil で閉じるだけ）。戻り値は閉じたファイルの秒数
+    func swapSegment(_ f: AVAudioFile?) -> Double {
+        lock.withLock {
+            let secs = Double(segmentFrames) / rate
+            segment = f  // 解放でファイルが確定する
+            segmentFrames = 0
             return secs
         }
     }
@@ -73,6 +86,14 @@ final class KoeTapWriter: @unchecked Sendable {
                 frames += AVAudioFramePosition(buf.frameLength)
             } catch {
                 self.file = nil  // 以後は書かない。書けた分（frames）は送る
+            }
+            if let segment {
+                do {
+                    try segment.write(from: buf)
+                    segmentFrames += AVAudioFramePosition(buf.frameLength)
+                } catch {
+                    self.segment = nil  // 区切りは失敗しても、止めた後に録音全体からやり直せる
+                }
             }
         }
     }
@@ -131,6 +152,9 @@ final class KoeRecorder: ObservableObject {
     private var loop: Task<Void, Never>?
     private var starting = false
     private var sessionStarting = false
+    private var minutesJob: AnyObject?   // 議事録をつくっている途中（KoeMinutes。iOS 26 から）
+    private var segmentURL: URL?
+    private var segmentStarted = Date()
     private var captureFromKeyboard = false  // いまの録音がキーボードからか（結果は入力欄に入るので通知を出さない）
     /// 止め忘れで録り続けない上限。キーボードは短い入力なので 5 分、アプリ内のボタン・背面タップは会議も録れるよう 3 時間
     private var maxSeconds: Double { captureFromKeyboard ? 300 : 3 * 3600 }
@@ -374,6 +398,10 @@ final class KoeRecorder: ObservableObject {
                     KoeDarwin.post(KoeDarwin.level(n))
                     #endif
                 }
+                // 議事録: 3 分ごとに区切って、録音しながら文字起こしと要約を進める
+                if self.isRecording, self.minutesJob != nil, Date().timeIntervalSince(self.segmentStarted) >= 180 {
+                    self.rotateSegment()
+                }
                 // 止め忘れ（経路の変化で録音が切り替わったときなど）で録り続けないように
                 if self.isRecording, Date().timeIntervalSince(self.startedAt) > self.maxSeconds {
                     self.log("最長時間に達したので停止")
@@ -460,18 +488,13 @@ final class KoeRecorder: ObservableObject {
             if keepSession { persistent = true }
             if !inSession { try await startSession() }
             guard inSession, engine.isRunning else { throw KoeError.recordFailed }
-            let fmt = engine.inputNode.outputFormat(forBus: 0)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("koe-\(UUID().uuidString).m4a")
-            let settings: [String: Any] = [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: fmt.sampleRate,
-                AVNumberOfChannelsKey: 1,
-                AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue,
-            ]
-            let f = try AVAudioFile(forWriting: url, settings: settings,
-                                    commonFormat: fmt.commonFormat, interleaved: fmt.isInterleaved)
-            writer.begin(f)
+            writer.begin(try audioFile(url))
             fileURL = url
+            if #available(iOS 26, *), KoeSettings.usesDevice, KoeSettings.mode == "minutes" {
+                minutesJob = KoeMinutes()
+                rotateSegment()
+            }
         } catch {
             log("開始失敗: \(error.localizedDescription)")
             status = error.localizedDescription
@@ -490,6 +513,40 @@ final class KoeRecorder: ObservableObject {
         KoeSettings.warm()  // 話しているあいだに PC の整形 AI を読み込ませる（冷えていると約 8 秒かかる）
     }
 
+    /// 録音用のファイル（AAC。マイクの書式に合わせる）
+    private func audioFile(_ url: URL) throws -> AVAudioFile {
+        let fmt = engine.inputNode.outputFormat(forBus: 0)
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: fmt.sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue,
+        ]
+        return try AVAudioFile(forWriting: url, settings: settings, commonFormat: fmt.commonFormat, interleaved: fmt.isInterleaved)
+    }
+
+    /// 議事録: 区切りのファイルを新しくし、閉じた区切りを文字起こしと要約に回す（名前は前回の残りを拾う koe-*.m4a と分ける）
+    private func rotateSegment(closing: Bool = false) {
+        guard #available(iOS 26, *), let job = minutesJob as? KoeMinutes else { return }
+        var next: (url: URL, file: AVAudioFile)?
+        if !closing {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("koeseg-\(UUID().uuidString).m4a")
+            if let f = try? audioFile(url) { next = (url, f) }
+        }
+        let secs = writer.swapSegment(next?.file)
+        if let old = segmentURL { job.add(segment: old, seconds: secs) }
+        segmentURL = next?.url
+        segmentStarted = Date()
+    }
+
+    /// 議事録の途中をやめる（区切りのファイルを消す）
+    private func dropMinutes() {
+        _ = writer.swapSegment(nil)
+        if let s = segmentURL { try? FileManager.default.removeItem(at: s) }
+        segmentURL = nil
+        minutesJob = nil
+    }
+
     /// 録音を止めて送る。送信は待たずに返す（背面タップや Dynamic Island の停止がアップロードを待って固まらないように）
     func stop() {
         log("停止の指示")
@@ -497,6 +554,10 @@ final class KoeRecorder: ObservableObject {
             log("停止を無視（録音中 \(isRecording)）")
             return
         }
+        // 議事録: 最後の区切りを閉じて回す（短すぎて送らないときは捨てる）
+        let minutes = minutesJob
+        rotateSegment(closing: true)
+        minutesJob = nil
         let secs = writer.end()
         fileURL = nil
         isRecording = false
@@ -534,7 +595,7 @@ final class KoeRecorder: ObservableObject {
         }
         let fromKeyboard = captureFromKeyboard
         Task {
-            await self.send(url, fromKeyboard: fromKeyboard, seconds: secs)
+            await self.send(url, fromKeyboard: fromKeyboard, seconds: secs, minutes: minutes)
             bg.end()
         }
     }
@@ -557,7 +618,7 @@ final class KoeRecorder: ObservableObject {
         }
     }
 
-    private func send(_ url: URL, fromKeyboard: Bool, seconds: Double) async {
+    private func send(_ url: URL, fromKeyboard: Bool, seconds: Double, minutes: AnyObject? = nil) async {
         defer {
             try? FileManager.default.removeItem(at: url)
             uploads -= 1
@@ -567,7 +628,7 @@ final class KoeRecorder: ObservableObject {
             let place = onDevice ? "この iPhone" : "PC"
             log("\(place)で文字起こし")
             let sent = Date()
-            let r = try await transcribe(url, seconds: seconds)
+            let r = try await transcribe(url, seconds: seconds, minutes: minutes)
             let (text, note) = (r.text, r.note)
             let hasMore = isRecording || uploads > 1  // キーボードが次の結果も待てるように
             let took = String(format: "%.1f 秒", Date().timeIntervalSince(sent))
@@ -628,6 +689,7 @@ final class KoeRecorder: ObservableObject {
     func forceReset() {
         log("強制リセット")
         _ = writer.end()
+        dropMinutes()
         fileURL = nil
         isRecording = false
         starting = false
@@ -649,13 +711,20 @@ final class KoeRecorder: ObservableObject {
     private var lastDeviceJob: Task<Void, Never>?
 
     /// 設定した場所（この iPhone / 自宅 PC）で文字起こしする
-    private func transcribe(_ fileURL: URL, seconds: Double) async throws -> Transcript {
+    private func transcribe(_ fileURL: URL, seconds: Double, minutes: AnyObject? = nil) async throws -> Transcript {
         guard #available(iOS 26, *), KoeSettings.usesDevice else { return try await upload(fileURL, seconds: seconds) }
         let polishes = KoeSettings.mode != "raw"
+        // 議事録: 録音中に進めた分を使う（履歴からやり直すときは、録音全体から作る）
+        let minutesJob = minutes as? KoeMinutes ?? (KoeSettings.mode == "minutes" ? KoeMinutes() : nil)
         // 1 本ずつ、録った順に行う（続けて録ったときに、短い 2 本目が先に入力欄に入らないように。OS も同時の認識の数を絞っている）
         let previous = lastDeviceJob
         let job = Task { () async throws -> Transcript in
             await previous?.value
+            if let minutesJob {
+                let r = try await minutesJob.finish(fullFile: fileURL, seconds: seconds)
+                guard let text = r.minutes else { return (r.transcript, r.transcript.isEmpty ? "" : "議事録にできませんでした", "そのまま", nil, "", nil) }
+                return (text, "", "議事録", nil, "", r.transcript)
+            }
             let raw = try await KoeDevice.transcribe(fileURL, seconds: seconds)
             guard polishes, !raw.isEmpty else { return (raw, "", "そのまま", nil, "", nil) }
             guard let text = await KoeDevice.polish(raw) else { return (raw, "整形なし", "そのまま", nil, "", nil) }

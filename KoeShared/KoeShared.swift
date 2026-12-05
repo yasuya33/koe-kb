@@ -23,6 +23,7 @@ enum KoeKeys {
     static let pendingSince = "koe.pendingSince"  // キーボードのマイクを押した時刻
     static let server = "koe.server"              // https://<PC>.ts.net
     static let key = "koe.key"
+    static let localModel = "koe.localModel"      // 整形・議事録に使う高性能モデル（Hugging Face の ID）。無ければ Apple の言語モデル
     static let engine = "koe.engine"              // 文字起こしの場所: device（この iPhone）/ pc（自宅 PC）。無ければ KoeSettings.usesDevice が決める
     static let mode = "koe.mode"
     static let keyboardUsed = "koe.keyboardUsed"  // キーボードから録音したことがあるか（あれば、アプリを開いたときに待機を始める）

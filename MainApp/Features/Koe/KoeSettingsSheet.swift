@@ -14,6 +14,8 @@ struct KoeSettingsSheet: View {
     @State private var noteOK = true
     @State private var configured = KoeSettings.hasServer
     @State private var usesDevice = KoeSettings.usesDevice
+    @State private var localModel = KoeSettings.localModel
+    @ObservedObject private var downloads = KoeModelDownloads.shared
     @State private var confirmReset = false
     @State private var appearance = KoeSettings.appearance
 
@@ -21,6 +23,7 @@ struct KoeSettingsSheet: View {
         NavigationStack {
             Form {
                 if KoeSettings.deviceAvailable { engineSection }
+                if usesDevice { aiSection }
                 if !usesDevice { serverSection }
                 layoutSection
                 appearanceSection
@@ -60,6 +63,51 @@ struct KoeSettingsSheet: View {
                  ? "声も文章も、この iPhone の外に出ません。初回だけ日本語のモデルをダウンロードします。「おまかせ」で「えー」などを除いて整えるのは、Apple Intelligence が使える iPhone だけです。"
                  : "自分の PC で動かす koe-desk に送ります（上級者向け）。")
         }
+    }
+
+    // MARK: 整形・議事録の AI（この iPhone）
+
+    private var aiSection: some View {
+        Section {
+            Picker("AI", selection: $localModel) {
+                Text("Apple Intelligence（標準）").tag(KoeLocalModel?.none)
+                ForEach(KoeLocalModel.allCases) { m in
+                    Text(m.name).tag(Optional(m))
+                }
+            }
+            .onChange(of: localModel) { _, v in KoeSettings.localModel = v }
+            .listRowBackground(KoeTheme.surface)
+            if let m = localModel {
+                if let p = downloads.progress {
+                    ProgressView(value: p) {
+                        Text("ダウンロード中（\(Int(p * 100))%）。画面を開いたままにしてください")
+                    }
+                    .listRowBackground(KoeTheme.surface)
+                } else if KoeModelStore.isDownloaded(m) {
+                    LabeledContent("状態", value: "ダウンロード済み")
+                        .listRowBackground(KoeTheme.surface)
+                    Button("このモデルを削除", role: .destructive) { downloads.delete(m) }
+                        .listRowBackground(KoeTheme.surface)
+                } else {
+                    Button {
+                        downloads.start(m)
+                    } label: {
+                        Label("ダウンロードする（Wi-Fi で）", systemImage: "arrow.down.circle")
+                    }
+                    .tint(KoeTheme.idle)
+                    .listRowBackground(KoeTheme.surface)
+                }
+                if !downloads.error.isEmpty {
+                    Text(downloads.error).font(.footnote).foregroundStyle(KoeTheme.recording)
+                        .listRowBackground(KoeTheme.surface)
+                }
+            }
+        } header: {
+            Text("整形・議事録の AI")
+        } footer: {
+            Text("標準は Apple Intelligence（iPhone 15 Pro 以降で、設定でオンのとき）。高性能モデルは、選んだ人だけダウンロードして使います（iPhone 15 Pro 以降・メモリ 8 GB 向け）。高性能モデルを使うのは KoeStyle の画面を開いているときだけで、裏では標準の AI を使います。どちらも文章は iPhone の外に出ません。")
+        }
+        .id(downloads.version)
     }
 
     // MARK: 送り先（自宅 PC）
@@ -157,10 +205,10 @@ struct KoeSettingsSheet: View {
         Section("使い方") {
             KoeGuideRow(symbol: "keyboard", title: "キーボードから",
                         text: "上の段の右端の録音ボタンで録音、もう一度で停止すると入力欄に入ります。左の「モード」で整え方を選べます。iOS ではキーボードがマイクを使えないので、KoeStyle がマイクを開いて待っている間（画面上部にオレンジの点）だけ、画面を切り替えずに録音できます。待機が切れているときは KoeStyle が開くので、左上の「◀」で戻ってから話してください。「履歴」から過去の文字起こしをタップで入力できます。")
-            if !usesDevice {
-                KoeGuideRow(symbol: "person.2", title: "会議の議事録",
-                            text: "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。止めると PC が議事録にまとめます。そのまま録っておき、あとで履歴の「形を変える」から議事録にもできます。共有は履歴から。")
-            }
+            KoeGuideRow(symbol: "person.2", title: "会議の議事録",
+                        text: usesDevice
+                            ? "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。録音しながら 3 分ごとに文字にして要約を進め、止めると要点・決まったこと・やることにまとめます。画面を開いたままだと、高性能モデルも使えます。全文は「元の言葉」で見られ、履歴の「議事録」からあとで作り直せます。"
+                            : "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。止めると PC が議事録にまとめます。そのまま録っておき、あとで履歴の「形を変える」から議事録にもできます。共有は履歴から。")
             KoeGuideRow(symbol: "hand.tap", title: "背面タップ",
                         text: "設定 → アクセシビリティ → タッチ → 背面タップ →「KoeStyle で録音 / 停止」。結果はクリップボードと通知に届きます。")
             KoeGuideRow(symbol: "capsule.portrait", title: "Dynamic Island",
