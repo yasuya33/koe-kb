@@ -1,0 +1,14 @@
+name = "koe-cloud"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+LIMIT_SECONDS = "108000"                    # 月の文字起こしの上限（秒）。30 時間（gpt-4o-mini-transcribe で約 800 円）
+CHAT_LIMIT = "5000"                         # 月の整形・要約の回数の上限（合言葉が漏れたときの歯止め）
+TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
+CHAT_MODEL = "gpt-4o-mini"
+
+# README の手順 3 で作った KV の ID に書き換える
+[[kv_namespaces]]
+binding = "KOE_USAGE"
+id = "ここに KV の ID"

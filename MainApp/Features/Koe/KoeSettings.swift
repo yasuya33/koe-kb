@@ -27,19 +27,23 @@ enum KoeSettings {
         if #available(iOS 26, *) { return true }
         return false
     }
-    /// この iPhone の中で文字起こしするか（false なら自宅 PC）。選んでいなければ、PC の URL があれば PC、無ければこの iPhone
-    static var usesDevice: Bool {
+    /// 文字起こしの場所: device（端末内）/ cloud（クラウド。個人版）/ pc（自宅 PC。個人版）。
+    /// 選んでいなければ、PC の URL があれば PC、無ければ端末内
+    static var place: String {
         get {
             #if KOE_STORE
-            return deviceAvailable  // ストア版は自宅 PC を使わない（この iPhone と、将来のクラウド）
+            return "device"  // ストア版は自宅 PC を使わない（端末内と、将来のクラウド）
             #else
-            guard deviceAvailable else { return false }
-            guard let engine = KoeKeys.defaults.string(forKey: KoeKeys.engine) else { return !hasServer }
-            return engine == "device"
+            guard deviceAvailable else { return "pc" }
+            return KoeKeys.defaults.string(forKey: KoeKeys.engine) ?? (hasServer ? "pc" : "device")
             #endif
         }
-        set { KoeKeys.defaults.set(newValue ? "device" : "pc", forKey: KoeKeys.engine) }
+        set { KoeKeys.defaults.set(newValue, forKey: KoeKeys.engine) }
     }
+    /// この iPhone の流れ（端末内の文字起こしと整形）を使うか（false なら自宅 PC）。クラウドもこの流れの中で文字起こしと整形だけをクラウドに頼む
+    static var usesDevice: Bool { deviceAvailable && place != "pc" }
+    /// クラウドで文字起こし・整形するか（個人版。接続先を設定してあるときだけ）
+    static var usesCloud: Bool { usesDevice && place == "cloud" && KoeCloud.configured }
     /// 見た目: system（端末に合わせる）/ light / dark
     static var appearance: String {
         get { KoeKeys.defaults.string(forKey: KoeKeys.appearance) ?? "system" }

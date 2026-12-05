@@ -16,6 +16,11 @@ struct KoeSettingsSheet: View {
     @State private var noteOK = true
     @State private var configured = KoeSettings.hasServer
     @State private var usesDevice = KoeSettings.usesDevice
+    @State private var place = KoeSettings.place
+    @State private var cloudPasted = ""
+    @State private var cloudNote = ""
+    @State private var cloudOK = true
+    @State private var cloudConfigured = KoeCloud.configured
     @State private var localModel = KoeSettings.localModel
     @ObservedObject private var downloads = KoeModelDownloads.shared
     @State private var confirmReset = false
@@ -33,6 +38,7 @@ struct KoeSettingsSheet: View {
                 placeSection
                 #if !KOE_STORE
                 if !usesDevice { serverSection }
+                if place == "cloud" { cloudSection }
                 #endif
                 if usesDevice { aiSection }
                 exportSection
@@ -72,13 +78,17 @@ struct KoeSettingsSheet: View {
                 .listRowBackground(KoeTheme.surface)
             #else
             if KoeSettings.deviceAvailable {
-                Picker("文字起こし", selection: $usesDevice) {
-                    Text(Self.localName).tag(true)
-                    Text("自宅 PC（koe-desk・上級者向け）").tag(false)
+                Picker("文字起こし", selection: $place) {
+                    Text(Self.localName).tag("device")
+                    Text("クラウド（OpenAI・自分の中継）").tag("cloud")
+                    Text("自宅 PC（koe-desk・上級者向け）").tag("pc")
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-                .onChange(of: usesDevice) { _, v in KoeSettings.usesDevice = v }
+                .onChange(of: place) { _, v in
+                    KoeSettings.place = v
+                    usesDevice = KoeSettings.usesDevice
+                }
                 .listRowBackground(KoeTheme.surface)
             } else {
                 LabeledContent("自宅 PC（koe-desk）", value: "使用中")
@@ -91,7 +101,9 @@ struct KoeSettingsSheet: View {
             #if KOE_STORE
             Text("ローカルモデルは、音声も文章も端末の外に出しません。初回だけ日本語の音声モデル（OS 標準）をダウンロードします。より精度の高いクラウドは、今後追加する予定です。")
             #else
-            Text(usesDevice
+            Text(place == "cloud"
+                 ? "録音を自分の中継（Cloudflare Workers）から OpenAI に送って文字起こしし、整形・要約もクラウドで行います。つながらない・月の上限に達したときは端末内に切り替えます。"
+                 : usesDevice
                  ? "ローカルモデルは、音声も文章も端末の外に出しません。初回だけ日本語の音声モデル（OS 標準）をダウンロードします。"
                  : KoeSettings.deviceAvailable ? "自分の PC で動かす koe-desk に送って文字起こしします。" : "ローカルモデルは iOS 26 から使えます。")
             #endif
@@ -158,6 +170,79 @@ struct KoeSettingsSheet: View {
         }
         .id(downloads.version)
     }
+
+    // MARK: クラウドの接続先（個人版。自分の Cloudflare Workers）
+
+    #if !KOE_STORE
+    private var cloudSection: some View {
+        Section {
+            if cloudConfigured, let base = KoeCloud.base {
+                Label {
+                    Text(base).font(.footnote.monospaced()).lineLimit(1).truncationMode(.middle)
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(KoeTheme.success)
+                }
+                .listRowBackground(KoeTheme.surface)
+            }
+            TextField("https://koe-cloud.…workers.dev/?k=…", text: $cloudPasted, axis: .vertical)
+                .font(.footnote.monospaced())
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .listRowBackground(KoeTheme.surface)
+            HStack {
+                Button {
+                    cloudPasted = UIPasteboard.general.string ?? ""
+                } label: {
+                    Label("貼り付け", systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(.bordered)
+                .tint(KoeTheme.textSecondary)
+                Spacer()
+                Button("保存") {
+                    if KoeCloud.save(pasted: cloudPasted) {
+                        cloudConfigured = true
+                        cloudPasted = ""
+                        Task { await loadUsage() }
+                    } else {
+                        cloudOK = false
+                        cloudNote = "URL を読めませんでした（https:// で始まり k= の入った URL を貼ってください）"
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(KoeTheme.idle)
+                .foregroundStyle(KoeTheme.onAccent)
+                .disabled(cloudPasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .listRowBackground(KoeTheme.surface)
+            if cloudConfigured {
+                Button("今月の使用量を見る") { Task { await loadUsage() } }
+                    .tint(KoeTheme.idle)
+                    .listRowBackground(KoeTheme.surface)
+            }
+            if !cloudNote.isEmpty {
+                Text(cloudNote)
+                    .font(.footnote)
+                    .foregroundStyle(cloudOK ? KoeTheme.success : KoeTheme.recording)
+                    .listRowBackground(KoeTheme.surface)
+            }
+        } header: {
+            Text(cloudConfigured ? "クラウドの接続先" : "クラウドの接続先（最初に設定）")
+        } footer: {
+            Text("リポジトリの cloud/koe-cloud/README.md の手順で、自分の Cloudflare に中継を置き、できた URL（合言葉入り）を貼ってください。合言葉が入っているので人に見せないでください。録音と文章は OpenAI に送られます（中継には残しません）。設定するまでは端末内で文字起こしします。")
+        }
+    }
+
+    private func loadUsage() async {
+        do {
+            let u = try await KoeCloud.usage()
+            cloudOK = true
+            cloudNote = String(format: "今月の文字起こし: %.1f / %.0f 時間", u.used / 3600, u.limit / 3600)
+        } catch {
+            cloudOK = false
+            cloudNote = error.localizedDescription
+        }
+    }
+    #endif
 
     // MARK: 送り先（自宅 PC）
 

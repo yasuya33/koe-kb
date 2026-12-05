@@ -15,9 +15,16 @@ enum KoeLLM {
     enum Engine: Sendable, Equatable {
         case apple
         case local(KoeLocalModel)
+        case cloud  // 個人版のクラウド（KoeCloud）
 
         /// 一度に渡す文字起こしの量。Apple の言語モデルは一度に読める量が約 4,000 トークンと少ない
-        var chunkChars: Int { self == .apple ? 1500 : 4000 }
+        var chunkChars: Int {
+            switch self {
+            case .apple: 1500
+            case .local: 4000
+            case .cloud: 8000
+            }
+        }
     }
 
     /// Apple の言語モデル（Apple Intelligence）が使えるか。対応していない機種（iPhone 15 Pro より前など）・オフ・準備中なら false
@@ -38,6 +45,7 @@ enum KoeLLM {
     /// iOS では裏に回ったアプリは GPU を使えず、MLX が落ちうるので。
     /// ただし Apple Intelligence が無い機種では高性能モデルしか無いので、区切りでも裏でも使う（裏では CPU で。respond を参照）
     @MainActor static func pick(allowLocal: Bool) -> Engine {
+        if KoeSettings.usesCloud { return .cloud }
         guard let m = KoeSettings.localModel, KoeModelStore.isDownloaded(m) else { return .apple }
         if !appleAvailable { return .local(m) }
         guard allowLocal, UIApplication.shared.applicationState == .active else { return .apple }
@@ -58,6 +66,9 @@ enum KoeLLM {
                     try await KoeLocalLLM.shared.respond(m, instructions: instructions, prompt: prompt, maxTokens: maxTokens)
                 }
             }
+            return r.flatMap(clean)
+        case .cloud:
+            let r = try? await KoeCloud.chat(instructions: instructions, prompt: prompt, maxTokens: maxTokens, timeout: seconds * 2)
             return r.flatMap(clean)
         case .apple:
             let r = try? await KoeDevice.within(seconds) {

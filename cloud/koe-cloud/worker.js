@@ -1,0 +1,84 @@
+// koe-cloud: KoeStyle（個人版）のクラウド文字起こし・整形の中継（Cloudflare Workers）。
+// OpenAI の鍵はここ（Secret の OPENAI_API_KEY）にだけ置き、アプリは合言葉（Secret の APP_TOKEN）で呼ぶ。
+// 録音も文章も保存しない（OpenAI に渡して、返事をそのまま返すだけ）。月の使用量だけ KV に数える。
+//
+//   POST /transcribe  multipart の file（m4a）、ヘッダー X-Koe-Seconds（録音の秒数）→ {"text": "..."}
+//   POST /chat        {"instructions", "prompt", "max_tokens"} → {"text": "..."}
+//   GET  /usage       → {"used": 今月の秒数, "limit": 上限の秒数, "chats": 今月の回数, "chatLimit": 上限の回数}
+
+export default {
+  async fetch(req, env) {
+    if (!env.APP_TOKEN || !env.OPENAI_API_KEY) return json({ error: "not configured" }, 500);
+    if (!sameText(req.headers.get("authorization") || "", `Bearer ${env.APP_TOKEN}`)) return json({ error: "unauthorized" }, 401);
+
+    const path = new URL(req.url).pathname;
+    const month = new Date().toISOString().slice(0, 7); // UTC の年月
+    const secKey = `seconds:${month}`;
+    const chatKey = `chats:${month}`;
+    const used = Number((await env.KOE_USAGE.get(secKey)) || 0);
+    const chats = Number((await env.KOE_USAGE.get(chatKey)) || 0);
+    const limit = Number(env.LIMIT_SECONDS || 108000);
+    const chatLimit = Number(env.CHAT_LIMIT || 5000);
+    const keep = { expirationTtl: 60 * 60 * 24 * 70 }; // 先月分まで残れば足りる
+
+    if (path === "/usage" && req.method === "GET") return json({ used, limit, chats, chatLimit });
+
+    if (path === "/transcribe" && req.method === "POST") {
+      const seconds = Math.max(1, Math.ceil(Number(req.headers.get("x-koe-seconds")) || 0));
+      if (used + seconds > limit) return json({ error: "monthly limit" }, 429);
+      const file = (await req.formData()).get("file");
+      if (!(file instanceof File)) return json({ error: "no file" }, 400);
+      const form = new FormData();
+      form.append("file", file, "audio.m4a");
+      form.append("model", env.TRANSCRIBE_MODEL || "gpt-4o-mini-transcribe");
+      form.append("language", "ja");
+      form.append("response_format", "json");
+      const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+        method: "POST",
+        headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` },
+        body: form,
+      });
+      if (!r.ok) return json({ error: "upstream", status: r.status }, 502);
+      const { text } = await r.json();
+      await env.KOE_USAGE.put(secKey, String(used + seconds), keep);
+      return json({ text: text || "" });
+    }
+
+    if (path === "/chat" && req.method === "POST") {
+      if (chats >= chatLimit) return json({ error: "monthly limit" }, 429);
+      const { instructions, prompt, max_tokens } = await req.json();
+      if (typeof instructions !== "string" || typeof prompt !== "string") return json({ error: "bad request" }, 400);
+      const r = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          model: env.CHAT_MODEL || "gpt-4o-mini",
+          messages: [
+            { role: "system", content: instructions },
+            { role: "user", content: prompt },
+          ],
+          max_tokens: Math.min(Number(max_tokens) || 1000, 4000),
+          temperature: 0.2,
+        }),
+      });
+      if (!r.ok) return json({ error: "upstream", status: r.status }, 502);
+      const data = await r.json();
+      await env.KOE_USAGE.put(chatKey, String(chats + 1), keep);
+      return json({ text: data.choices?.[0]?.message?.content || "" });
+    }
+
+    return json({ error: "not found" }, 404);
+  },
+};
+
+function json(o, status = 200) {
+  return new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+}
+
+// 合言葉の比べ方で時間差が出ないように（長さの違いだけは分かる）
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
