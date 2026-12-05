@@ -60,7 +60,7 @@ extension KeyboardSettingKey where Self == KeyViewFontSize {
 public struct FlickSensitivitySettingKey: DoubleKeyboardSettingKey {
     public static let title: LocalizedStringKey = "フリックの感度"
     public static let explanation: LocalizedStringKey = "どれだけ指を動かしたらフリックと判定するか調整できます。"
-    public static let defaultValue: Double = 1
+    public static let defaultValue: Double = 1.5  // koe: 純正に近く、少ない動きでフリックになるように（しきい値 25pt → 約 17pt）
     public static let key: String = "flick_sensitivity_setting"
 }
 
