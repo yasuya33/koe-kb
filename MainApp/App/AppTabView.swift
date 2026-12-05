@@ -4,6 +4,7 @@ import SwiftUI
 struct AppTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var page = 0  // 0: 最新の文字起こし、1: 履歴（左右にめくる）
+    @ObservedObject private var rec = KoeRecorder.shared
 
     var body: some View {
         TabView(selection: $page) {
@@ -13,7 +14,10 @@ struct AppTabView: View {
                 .tag(1)
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
-        .ignoresSafeArea()
+        // 録音が始まったら最新のページへ（録音ボタンと「◀ で戻れます」の案内を見せる）
+        .onChange(of: rec.isRecording) { _, recording in
+            if recording { withAnimation { page = 0 } }
+        }
             .onAppear {
                 KoeSettings.applyAppearance()
                 #if !KOE_STORE

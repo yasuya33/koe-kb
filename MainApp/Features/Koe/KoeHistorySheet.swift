@@ -1,7 +1,8 @@
 //
 //  KoeHistorySheet.swift
 //  koe: 履歴。日ごとに新しい順で並べ、検索できる。
-//  右へスワイプでコピー、長押しでコピー・共有・削除、タップで全文（コピー・共有・あとから議事録などに形を変える）
+//  長押しでコピー・共有・削除、左へスワイプで削除、タップで全文（コピー・共有・あとから議事録などに形を変える）。
+//  右へのスワイプは、最新の文字起こしのページへ戻るのに使う（AppTabView）
 //
 
 import SwiftUI
@@ -50,16 +51,6 @@ struct KoeHistorySheet: View {
                                 KoeHistoryRow(entry: e)
                             }
                             .listRowBackground(KoeTheme.surface)
-                            .swipeActions(edge: .leading) {
-                                if !e.text.isEmpty {
-                                    Button {
-                                        copy(e.text)
-                                    } label: {
-                                        Label("コピー", systemImage: "doc.on.doc")
-                                    }
-                                    .tint(KoeTheme.idle)
-                                }
-                            }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {  // 会議の議事録を指の勢いで消さない
                                 Button(role: .destructive) {
                                     history.delete(e.id)
@@ -253,11 +244,13 @@ private struct KoeEntryDetail: View {
             }
             .buttonStyle(.bordered)
             .tint(KoeTheme.textPrimary)
-            // この iPhone で: 形を変える（原文から、箇条書き・要約・議事録・メールに。整える前の文に戻すことも）
-            if KoeSettings.usesDevice, !e.text.isEmpty {
+            // この iPhone で: 形を変える（原文から、箇条書き・要約・議事録・メールに）。整える前の文に戻すのは、場所に関係なく
+            if (KoeSettings.usesDevice && !e.text.isEmpty) || (e.raw != nil && e.raw != e.text) {
                 Menu {
-                    ForEach(KoeSettings.deviceModes.filter { $0.id != "auto" && $0.id != "raw" && $0.name != e.mode }) { m in
-                        Button(m.name) { restyle(e, m) }
+                    if KoeSettings.usesDevice {
+                        ForEach(KoeSettings.deviceModes.filter { $0.id != "auto" && $0.id != "raw" && $0.name != e.mode }) { m in
+                            Button(m.name) { restyle(e, m) }
+                        }
                     }
                     if let raw = e.raw, raw != e.text {
                         Button("原文に戻す") { history.update(e.id, text: raw, mode: "原文") }
@@ -271,7 +264,7 @@ private struct KoeEntryDetail: View {
                 .disabled(working != nil)
             }
             // koe-desk に原文があるときだけ（Tailscale 経由でつながっているとモード一覧が取れる）
-            if !KoeSettings.usesDevice, e.serverID != nil, !modes.isEmpty {
+            if e.serverID != nil, !modes.isEmpty {
                 Menu {
                     ForEach(modes) { m in
                         Button(m.name) { reformat(e, m) }

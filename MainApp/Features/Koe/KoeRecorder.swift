@@ -25,7 +25,12 @@ enum KoeError: LocalizedError {
         case .noActivity: return "ライブアクティビティを出せないので録音できません（設定 → KoeStyle → ライブアクティビティをオン）"
         case .noServer: return "送り先が未設定です（KoeStyle の「声」タブで URL を貼ってください）"
         case .server(let code): return "PC の処理に失敗しました（\(code)）。koe-desk が起動しているか、Tailscale がオンか確認してください"
-        case .noDeviceSpeech: return "この iPhone では日本語の音声認識を使えません（設定で自宅 PC を選べます）"
+        case .noDeviceSpeech:
+            #if KOE_STORE
+            return "この iPhone では日本語の音声認識を使えません"
+            #else
+            return "この iPhone では日本語の音声認識を使えません（設定で自宅 PC を選べます）"
+            #endif
         case .noVoice: return "声が聞き取れませんでした"
         case .timeout: return "時間内に終わりませんでした"
         case .noLocalModel: return "高性能モデルを用意できませんでした"
