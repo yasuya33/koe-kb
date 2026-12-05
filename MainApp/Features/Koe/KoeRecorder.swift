@@ -165,6 +165,7 @@ final class KoeRecorder: ObservableObject {
     private var minutesJob: AnyObject?   // 議事録をつくっている途中（KoeMinutes。iOS 26 から）
     private var segmentURL: URL?
     private var segmentStarted = Date()
+    private var lastActive = Date()  // 最後に録音・文字起こしをしていた時刻（待機の時間制限に使う）
     private var captureFromKeyboard = false  // いまの録音がキーボードからか（結果は入力欄に入るので通知を出さない）
     /// 止め忘れで録り続けない上限。キーボードは短い入力なので 5 分、アプリ内のボタン・背面タップは会議も録れるよう 3 時間
     private var maxSeconds: Double { captureFromKeyboard ? 300 : 3 * 3600 }
@@ -383,6 +384,7 @@ final class KoeRecorder: ObservableObject {
             throw error
         }
         inSession = true
+        lastActive = Date()
         log(persistent ? "待機を開始" : "マイクを開いた")
         loop = Task { [weak self] in
             var lastAlive = Date.distantPast
@@ -407,6 +409,14 @@ final class KoeRecorder: ObservableObject {
                     #else
                     KoeDarwin.post(KoeDarwin.level(n))
                     #endif
+                }
+                // 待機の時間制限（M3）: 録音も文字起こしもしていない時間が続いたら、待機を終えてマイクを閉じる
+                if self.isRecording || self.uploads > 0 {
+                    self.lastActive = now
+                } else if self.persistent, now.timeIntervalSince(self.lastActive) > Double(KoeSettings.standbyMinutes * 60) {
+                    self.log("\(KoeSettings.standbyMinutes) 分なにもしなかったので待機を終えた")
+                    self.endSession()
+                    return
                 }
                 // 議事録: 3 分ごとに区切って、録音しながら文字起こしと要約を進める
                 if self.isRecording, self.minutesJob != nil, Date().timeIntervalSince(self.segmentStarted) >= 180 {

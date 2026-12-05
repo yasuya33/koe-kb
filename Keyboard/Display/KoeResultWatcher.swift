@@ -57,6 +57,14 @@ extension KeyboardViewController {
     /// 本体が待機中（2.5 秒以内に生存の合図あり）なら、本体を開かずに録音 / 停止を伝えて true を返す
     func koeHandleMic(scheme: String) -> Bool {
         guard scheme.lowercased().contains("koe/record") else { return false }
+        // M4: フルアクセスが無いと本体を開けず（iOS 26 から）、結果も入力欄に入れられない。開こうとせずに案内だけ出す（日本語入力はそのまま使える）
+        guard hasFullAccess else {
+            Self.variableStates.koePanel = .notice(
+                title: "声で入力するにはフルアクセスが必要です",
+                text: "声の入力では、KoeStyle を開いて録音し、文字起こしの結果をこのキーボードで入力欄に入れます。そのためにキーボードの「フルアクセス」が必要です。\n\n設定 → 一般 → キーボード → キーボード → KoeStyle →「フルアクセスを許可」をオンにしてください。\n\nフルアクセスが無くても、日本語・英語の入力はそのまま使えます。"
+            )
+            return true
+        }
         let now = Date().timeIntervalSince1970
         // 2 回目（停止）のときに上書きしない: まだ結果が届いていない保留中の時刻があればそのまま
         let since = koeDefaults.double(forKey: KoeKeyboardKeys.pendingSince)

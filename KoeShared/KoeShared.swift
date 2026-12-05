@@ -26,6 +26,7 @@ enum KoeKeys {
     static let localModel = "koe.localModel"      // 整形・議事録に使う高性能モデル（Hugging Face の ID）。無ければ Apple の言語モデル
     static let engine = "koe.engine"              // 文字起こしの場所: device（この iPhone）/ pc（自宅 PC）。無ければ KoeSettings.usesDevice が決める
     static let mode = "koe.mode"
+    static let standbyMinutes = "koe.standbyMinutes"  // 何もしない時間がこれだけ続いたら待機を終える（分。無ければ 10）
     static let keyboardUsed = "koe.keyboardUsed"  // キーボードから録音したことがあるか（あれば、アプリを開いたときに待機を始める）
     static let modeName = "koe.modeName"
     static let modes = "koe.modes"                   // 選べるモードの一覧（koe-desk から最後に取れたもの、またはこの iPhone の 2 つ。キーボードに渡す）

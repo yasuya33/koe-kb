@@ -19,6 +19,7 @@ struct KoeSettingsSheet: View {
     @ObservedObject private var downloads = KoeModelDownloads.shared
     @State private var confirmReset = false
     @State private var appearance = KoeSettings.appearance
+    @State private var standbyMinutes = KoeSettings.standbyMinutes
 
     var body: some View {
         NavigationStack {
@@ -28,6 +29,7 @@ struct KoeSettingsSheet: View {
                 if !usesDevice { serverSection }
                 #endif
                 if usesDevice { aiSection }
+                standbySection
                 layoutSection
                 appearanceSection
                 guideSection
@@ -205,6 +207,22 @@ struct KoeSettingsSheet: View {
             LanguageLayoutSettingView(.englishKeyboardLayout, language: .english)
                 .padding(.vertical)
                 .listRowBackground(KoeTheme.surface)
+        }
+    }
+
+    // MARK: 待機（キーボードから画面を切り替えずに録音するためにマイクを開いて待つ）
+
+    private var standbySection: some View {
+        Section {
+            Picker("何もしないと待機を終える", selection: $standbyMinutes) {
+                ForEach([5, 10, 15, 30], id: \.self) { Text("\($0) 分").tag($0) }
+            }
+            .onChange(of: standbyMinutes) { _, v in KoeSettings.standbyMinutes = v }
+            .listRowBackground(KoeTheme.surface)
+        } header: {
+            Text("待機")
+        } footer: {
+            Text("キーボードから画面を切り替えずに録音できるよう、KoeStyle はマイクを開いて待ちます（画面上部のオレンジの点と、ロック画面・Dynamic Island の表示）。録音も文字起こしもしない時間がここで選んだ分だけ続くと、待機を終えてマイクを閉じます。Dynamic Island の「待機を終える」でいつでも終えられ、KoeStyle を開くとまた待機を始めます。")
         }
     }
 

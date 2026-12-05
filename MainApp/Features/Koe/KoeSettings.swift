@@ -12,6 +12,12 @@ enum KoeSettings {
     static var key: String? { KoeKeys.defaults.string(forKey: KoeKeys.key) }
     static var mode: String { KoeKeys.defaults.string(forKey: KoeKeys.mode) ?? "auto" }
     static var modeName: String { KoeKeys.defaults.string(forKey: KoeKeys.modeName) ?? "おまかせ" }
+    /// 待機（キーボード用にマイクを開いて待つ）を、何もしない時間が何分続いたら終えるか（App Store の 2.5.4: 使っていないときにマイクを開けたままにしない）
+    static var standbyMinutes: Int {
+        get { let v = KoeKeys.defaults.integer(forKey: KoeKeys.standbyMinutes); return v > 0 ? v : 10 }
+        set { KoeKeys.defaults.set(newValue, forKey: KoeKeys.standbyMinutes) }
+    }
+
     /// 自宅 PC の URL を設定してあるか
     static var hasServer: Bool { server != nil && key != nil }
     /// そのまま録音できるか（この iPhone で文字起こしするなら設定は要らない）
