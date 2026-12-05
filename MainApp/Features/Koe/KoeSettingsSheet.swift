@@ -1,6 +1,7 @@
 //
 //  KoeSettingsSheet.swift
-//  koe: 右上のボタンから開く設定。最初に一度だけ・困ったときだけ触るもの（送り先・入力方法・見た目・使い方・診断・ライセンス）をまとめた
+//  koe: 右上のボタンから開く設定。並びは 文字起こし → （個人版で自宅 PC のとき）送り先 → 整形・要約の AI → 入力方法 → 見た目 → 使い方 → 診断 → ライセンス。
+//  ストア版は自宅 PC の項目を一切出さない（#if KOE_STORE）
 //
 
 import SwiftUI
@@ -22,15 +23,11 @@ struct KoeSettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                #if KOE_STORE
                 placeSection
-                #else
-                if KoeSettings.deviceAvailable { engineSection }
-                #endif
-                if usesDevice { aiSection }
                 #if !KOE_STORE
                 if !usesDevice { serverSection }
                 #endif
+                if usesDevice { aiSection }
                 layoutSection
                 appearanceSection
                 guideSection
@@ -51,42 +48,48 @@ struct KoeSettingsSheet: View {
         .presentationDragIndicator(.visible)
     }
 
-    // MARK: 文字起こしの場所
+    // MARK: 文字起こし（ストア版: ローカルモデル / クラウド（準備中）、個人版: ローカルモデル / 自宅 PC）
 
-    /// ストア版: 自宅 PC は無し。クラウドは今後
+    private static let localName = "ローカルモデル（端末内・無料・オフライン）"
+
+    @ViewBuilder
     private var placeSection: some View {
         Section {
-            LabeledContent("この iPhone", value: "使用中")
+            #if KOE_STORE
+            LabeledContent(Self.localName, value: "使用中")
                 .listRowBackground(KoeTheme.surface)
-            LabeledContent("クラウド", value: "準備中")
+            LabeledContent("クラウド（高精度）", value: "準備中")
                 .foregroundStyle(KoeTheme.textTertiary)
                 .listRowBackground(KoeTheme.surface)
-        } header: {
-            Text("文字起こしの場所")
-        } footer: {
-            Text("声も文章も、この iPhone の外に出ません。初回だけ日本語のモデルをダウンロードします。より高い精度のクラウドは、今後追加する予定です。")
-        }
-    }
-
-    private var engineSection: some View {
-        Section {
-            Picker("文字起こしの場所", selection: $usesDevice) {
-                Text("この iPhone").tag(true)
-                Text("自宅 PC").tag(false)
+            #else
+            if KoeSettings.deviceAvailable {
+                Picker("文字起こし", selection: $usesDevice) {
+                    Text(Self.localName).tag(true)
+                    Text("自宅 PC（koe-desk・上級者向け）").tag(false)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                .onChange(of: usesDevice) { _, v in KoeSettings.usesDevice = v }
+                .listRowBackground(KoeTheme.surface)
+            } else {
+                LabeledContent("自宅 PC（koe-desk）", value: "使用中")
+                    .listRowBackground(KoeTheme.surface)
             }
-            .pickerStyle(.segmented)
-            .onChange(of: usesDevice) { _, v in KoeSettings.usesDevice = v }
-            .listRowBackground(KoeTheme.surface)
+            #endif
         } header: {
-            Text("文字起こしの場所")
+            Text("文字起こし")
         } footer: {
+            #if KOE_STORE
+            Text("ローカルモデルは、音声も文章も端末の外に出しません。初回だけ日本語の音声モデル（OS 標準）をダウンロードします。より精度の高いクラウドは、今後追加する予定です。")
+            #else
             Text(usesDevice
-                 ? "声も文章も、この iPhone の外に出ません。初回だけ日本語のモデルをダウンロードします。「おまかせ」で「えー」などを除いて整えるのは、Apple Intelligence が使える iPhone だけです。"
-                 : "自分の PC で動かす koe-desk に送ります（上級者向け）。")
+                 ? "ローカルモデルは、音声も文章も端末の外に出しません。初回だけ日本語の音声モデル（OS 標準）をダウンロードします。"
+                 : KoeSettings.deviceAvailable ? "自分の PC で動かす koe-desk に送って文字起こしします。" : "ローカルモデルは iOS 26 から使えます。")
+            #endif
         }
     }
 
-    // MARK: 整形・議事録の AI（この iPhone）
+    // MARK: 整形・要約の AI（ローカルモデルのとき）
 
     private var aiSection: some View {
         Section {
@@ -127,9 +130,9 @@ struct KoeSettingsSheet: View {
                 }
             }
         } header: {
-            Text("整形・議事録の AI")
+            Text("整形・要約の AI（端末内）")
         } footer: {
-            Text("標準は Apple Intelligence（iPhone 15 Pro 以降で、設定でオンのとき）。高性能モデルは、選んだ人だけダウンロードして使います（iPhone 15 Pro 以降・メモリ 8 GB 向け）。高性能モデルを使うのは KoeStyle の画面を開いているときだけで、裏では標準の AI を使います。どちらも文章は iPhone の外に出ません。")
+            Text("「おまかせ」の整形や、箇条書き・要約・議事録・メールに使います。標準の Apple Intelligence は、対応機種（iPhone 15 Pro 以降）で、iPhone の設定でオンのときに使えます。Qwen3 は追加でダウンロードする高性能モデルで、KoeStyle の画面を開いているときだけ使います（ほかのときは Apple Intelligence）。どれも文章は端末の外に出しません。")
         }
         .id(downloads.version)
     }
@@ -231,8 +234,10 @@ struct KoeSettingsSheet: View {
                         text: "上の段の右端の録音ボタンで録音、もう一度で停止すると入力欄に入ります。左の「モード」で整え方を選べます。iOS ではキーボードがマイクを使えないので、KoeStyle がマイクを開いて待っている間（画面上部にオレンジの点）だけ、画面を切り替えずに録音できます。待機が切れているときは KoeStyle が開くので、左上の「◀」で戻ってから話してください。「履歴」から過去の文字起こしをタップで入力できます。")
             KoeGuideRow(symbol: "person.2", title: "会議の議事録",
                         text: usesDevice
-                            ? "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。録音しながら 3 分ごとに文字にして要約を進め、止めると要点・決まったこと・やることにまとめます。画面を開いたままだと、高性能モデルも使えます。全文は「元の言葉」で見られ、履歴の「議事録」からあとで作り直せます。"
+                            ? "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。録音しながら区切りごとに要約を進め、止めると要点・決まったこと・やることにまとめます。左へめくった履歴の「形を変える」で、あとから箇条書き・要約・メールにしたり、原文に戻したりできます。"
                             : "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。止めると PC が議事録にまとめます。そのまま録っておき、あとで履歴の「形を変える」から議事録にもできます。共有は履歴から。")
+            KoeGuideRow(symbol: "rectangle.on.rectangle", title: "履歴",
+                        text: "最初のページは最新の文字起こしだけです。左へめくると履歴が出て、検索・コピー・共有・形を変える（長押しでメニュー）ができます。")
             KoeGuideRow(symbol: "hand.tap", title: "背面タップ",
                         text: "設定 → アクセシビリティ → タッチ → 背面タップ →「KoeStyle で録音 / 停止」。結果はクリップボードと通知に届きます。")
             KoeGuideRow(symbol: "capsule.portrait", title: "Dynamic Island",
@@ -270,8 +275,6 @@ struct KoeSettingsSheet: View {
 
     private var diagnosticsSection: some View {
         Section {
-            LabeledContent("キーボード連携", value: KoeKeys.groupAvailable ? "App Group" : "クリップボード経由")
-                .listRowBackground(KoeTheme.surface)
             Button {
                 UIPasteboard.general.string = rec.logs.joined(separator: "\n")
             } label: {
@@ -298,7 +301,7 @@ struct KoeSettingsSheet: View {
         } header: {
             Text("診断")
         } footer: {
-            Text("うまく動かないときは、動作ログをコピーして送ってください（話した内容と鍵は含みません）。")
+            Text("うまく動かないときは、動作ログをコピーして送ってください（話した内容は含みません）。")
         }
     }
 }
