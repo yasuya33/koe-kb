@@ -25,6 +25,9 @@ enum KoeLocalModel: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// この iPhone で選べるか（本体のメモリが要る分の 2 倍以上。iPhone 11〜15 の 4〜6 GB では 1.7B だけ、8 GB の機種で 4B も）
+    var fits: Bool { ProcessInfo.processInfo.physicalMemory >= memoryNeeded * 2 }
+
     /// 読み込んで動かすのに要りそうなメモリ（重み＋作業分の目安）
     var memoryNeeded: UInt64 {
         switch self {

@@ -6,6 +6,7 @@
 
 import Foundation
 import FoundationModels
+import MLX
 import UIKit
 
 @available(iOS 26, *)
@@ -19,11 +20,27 @@ enum KoeLLM {
         var chunkChars: Int { self == .apple ? 1500 : 4000 }
     }
 
-    /// いま使う AI。高性能モデルは、許すとき（録音中の区切りの要約では使わない）・選んである・ダウンロード済み・画面を開いているときだけ。
-    /// iOS では裏に回ったアプリは GPU を使えず、MLX が落ちうるので
+    /// Apple の言語モデル（Apple Intelligence）が使えるか。対応していない機種（iPhone 15 Pro より前など）・オフ・準備中なら false
+    static var appleAvailable: Bool { SystemLanguageModel.default.isAvailable }
+
+    /// Apple Intelligence が使えない理由（使えるなら nil。設定画面に出す）
+    static var appleUnavailableReason: String? {
+        switch SystemLanguageModel.default.availability {
+        case .available: nil
+        case .unavailable(.deviceNotEligible): "この iPhone は Apple Intelligence に対応していません。"
+        case .unavailable(.appleIntelligenceNotEnabled): "Apple Intelligence がオフです（iPhone の設定 →「Apple Intelligence と Siri」でオンにできます）。"
+        case .unavailable(.modelNotReady): "Apple Intelligence の準備中です（しばらくすると使えます）。"
+        case .unavailable: "Apple Intelligence を使えません。"
+        }
+    }
+
+    /// いま使う AI。高性能モデルは、選んである・ダウンロード済みで、許すとき（録音中の区切りの要約では使わない）・画面を開いているときだけ。
+    /// iOS では裏に回ったアプリは GPU を使えず、MLX が落ちうるので。
+    /// ただし Apple Intelligence が無い機種では高性能モデルしか無いので、区切りでも裏でも使う（裏では CPU で。respond を参照）
     @MainActor static func pick(allowLocal: Bool) -> Engine {
-        guard allowLocal, let m = KoeSettings.localModel, KoeModelStore.isDownloaded(m),
-              UIApplication.shared.applicationState == .active else { return .apple }
+        guard let m = KoeSettings.localModel, KoeModelStore.isDownloaded(m) else { return .apple }
+        if !appleAvailable { return .local(m) }
+        guard allowLocal, UIApplication.shared.applicationState == .active else { return .apple }
         return .local(m)
     }
 
@@ -31,10 +48,15 @@ enum KoeLLM {
     static func respond(_ engine: Engine, instructions: String, prompt: String, seconds: Double, maxTokens: Int) async -> String? {
         switch engine {
         case .local(let m):
-            // 呼ぶ直前にも、画面を開いているかを確かめる（区切りごとに呼ぶので、途中で閉じたらそこで止める）
-            guard await UIApplication.shared.applicationState == .active else { return nil }
-            let r = try? await KoeDevice.within(seconds * 3) {
-                try await KoeLocalLLM.shared.respond(m, instructions: instructions, prompt: prompt, maxTokens: maxTokens)
+            // 呼ぶ直前にも、画面を開いているかを確かめる（区切りごとに呼ぶので、途中で閉じたらそこで止める）。
+            // 裏に回っていたら、Apple Intelligence があればそちらに任せ（nil を返す）、無ければ GPU の代わりに CPU で動かす（遅いが落ちない）
+            let active = await UIApplication.shared.applicationState == .active
+            if !active, appleAvailable { return nil }
+            let r = try? await KoeDevice.within(seconds * (active ? 3 : 10)) {
+                // 既定の装置は Task ごとの値なので、読み込みも生成もこの中で行う
+                try await MLX.Device.withDefaultDevice(active ? .gpu : .cpu) {
+                    try await KoeLocalLLM.shared.respond(m, instructions: instructions, prompt: prompt, maxTokens: maxTokens)
+                }
             }
             return r.flatMap(clean)
         case .apple:

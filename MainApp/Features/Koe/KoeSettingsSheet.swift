@@ -100,16 +100,27 @@ struct KoeSettingsSheet: View {
 
     // MARK: 整形・要約の AI（ローカルモデルのとき）
 
+    /// Apple Intelligence が使えない理由（使えれば nil）
+    private var appleReason: String? {
+        if #available(iOS 26, *) { return KoeLLM.appleUnavailableReason }
+        return "この iOS では Apple Intelligence を使えません。"
+    }
+
     private var aiSection: some View {
         Section {
             Picker("AI", selection: $localModel) {
-                Text("Apple Intelligence（標準）").tag(KoeLocalModel?.none)
-                ForEach(KoeLocalModel.allCases) { m in
+                Text(appleReason == nil ? "Apple Intelligence（標準）" : "なし（原文のまま）").tag(KoeLocalModel?.none)
+                ForEach(KoeLocalModel.allCases.filter { $0.fits || $0 == localModel }) { m in
                     Text(m.name).tag(Optional(m))
                 }
             }
             .onChange(of: localModel) { _, v in KoeSettings.localModel = v }
             .listRowBackground(KoeTheme.surface)
+            if let appleReason, localModel == nil {
+                Text(appleReason + "このままでは整形・要約・議事録は原文のままになります。Qwen3 1.7B をダウンロードすると、この iPhone の中で使えます。")
+                    .font(.footnote).foregroundStyle(KoeTheme.textSecondary)
+                    .listRowBackground(KoeTheme.surface)
+            }
             if let m = localModel {
                 if let p = downloads.progress, downloads.model == m {
                     ProgressView(value: p) {
@@ -141,7 +152,9 @@ struct KoeSettingsSheet: View {
         } header: {
             Text("整形・要約の AI（端末内）")
         } footer: {
-            Text("「おまかせ」の整形や、箇条書き・要約・議事録・メールに使います。標準の Apple Intelligence は、対応機種（iPhone 15 Pro 以降）で、iPhone の設定でオンのときに使えます。Qwen3 は追加でダウンロードする高性能モデルで、KoeStyle の画面を開いているときだけ使います（ほかのときは Apple Intelligence）。どれも文章は端末の外に出しません。")
+            Text(appleReason == nil
+                 ? "「おまかせ」の整形や、箇条書き・要約・議事録・メールに使います。標準は Apple Intelligence です。Qwen3 は追加でダウンロードする高性能モデルで、KoeStyle の画面を開いているときだけ使います（ほかのときは Apple Intelligence）。どれも文章は端末の外に出しません。"
+                 : "「おまかせ」の整形や、箇条書き・要約・議事録・メールに使います。Apple Intelligence が無い iPhone でも、Qwen3 をダウンロードすれば使えます。KoeStyle を開いていないとき（キーボードから録音したときなど）は、遅くなりますが CPU で動かします。文章は端末の外に出しません。")
         }
         .id(downloads.version)
     }
