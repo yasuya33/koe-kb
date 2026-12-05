@@ -17,7 +17,6 @@ import OrderedCollections
 import SwiftUtils
 import UIKit
 
-
 final class InputManager {
     // 入力中の文字列を管理する構造体
     private(set) var composingText = ComposingText()

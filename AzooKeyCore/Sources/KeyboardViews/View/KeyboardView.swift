@@ -220,7 +220,7 @@ public struct KeyboardView<Extension: ApplicationSpecificKeyboardViewExtension>:
     @MainActor @ViewBuilder
     func keyboardView(tab: KeyboardTab.ExistentialTab) -> some View {
         switch tab {
-        // KoeStyle: 左の列（→ / ↺ / 切り替え / 絵文字）と空白を iOS 標準と同じに。切り替えは ABC → ☆123 → あいう の順
+        // KoeStyle: 左の列（☆123 / ABC / あいう / 絵文字）と空白を iOS 26 の標準と同じに
         case .flick_hira:
             CustomKeyboardView<Extension>(custard: settingAppliedFlickCustard(.flickJapanese, alwaysNextCandidate: true))
         case .flick_abc:
