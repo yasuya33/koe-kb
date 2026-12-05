@@ -1,0 +1,61 @@
+# koe-kb: ストア版を署名して TestFlight（App Store Connect）へアップロードする。手で起動するだけ（Actions → release-testflight → Run workflow）。
+# 使う Secrets: APP_STORE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8（.p8 ファイルの中身をそのまま）。
+# 公開リポジトリだが、手で起動できるのは書き込み権限のある人だけで、フォークからの PR には Secrets が渡らない
+name: release-testflight
+on:
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: "App Store に出すバージョン（例: 1.0.0）"
+        required: true
+        default: "1.0.0"
+permissions:
+  contents: read
+concurrency:
+  group: release-testflight
+  cancel-in-progress: false
+jobs:
+  upload:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+      - name: Secrets がそろっているか
+        env:
+          APP_STORE_TEAM_ID: ${{ secrets.APP_STORE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for v in APP_STORE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!v}" ]; then echo "Secrets の $v が未設定です"; exit 1; fi
+          done
+      - name: API キーを一時ファイルに書く
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          chmod 600 "$RUNNER_TEMP/AuthKey.p8"
+      - name: Archive して TestFlight へアップロード（Config/Store.xcconfig のストア版）
+        env:
+          APP_STORE_TEAM_ID: ${{ secrets.APP_STORE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+        run: |
+          scripts/app-store-release.sh --build-number ${{ github.run_number }} \
+            --marketing-version "${{ inputs.marketing_version }}" --output-dir build/app-store
+      - name: API キーを消す
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: release-logs
+          path: build/app-store/**/*.log
+          retention-days: 7

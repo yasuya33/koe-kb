@@ -46,7 +46,7 @@
 
 | 切り替わるもの | 個人版 | ストア版 | どこで |
 |---|---|---|---|
-| Bundle ID（本体 / `.keyboard` / `.widget`） | `com.yasuya.koekb` | 仮に `com.yasuya.koestyle`（未決定） | ビルド設定 `KOE_BUNDLE_ID`（pbxproj のプロジェクト設定と `Store.xcconfig`） |
+| Bundle ID（本体 / `.keyboard` / `.widget`） | `com.yasuya.koekb` | 仮に `com.koestyle`（未決定） | ビルド設定 `KOE_BUNDLE_ID`（pbxproj のプロジェクト設定と `Store.xcconfig`） |
 | App Group | `group.com.yasuya.koekb` | `group.$(KOE_BUNDLE_ID)` | `KOE_APP_GROUP`。Swift とパッケージは Info.plist の `KoeAppGroup` から読む（フラグ不要） |
 | 表示名 | KoeStyle | 仮に KoeStyle | `KOE_DISPLAY_NAME` → 3 つの Info.plist の `CFBundleDisplayName`。ただし本体の名前は `Resources/InfoPlist.xcstrings` の ja（`CFBundleDisplayName`・`CFBundleName` = KoeStyle）が優先されるので、名前を変えるときはそちらも直す |
 | URL スキーム（キーボードのマイクで本体を開く） | `azooKey` | `koestyle` | `KOE_URL_SCHEME` → 本体の `CFBundleURLSchemes` と Info.plist の `KoeURLScheme`（キーボード・Custard の `launch_application`・`AppRouter` が読む） |
