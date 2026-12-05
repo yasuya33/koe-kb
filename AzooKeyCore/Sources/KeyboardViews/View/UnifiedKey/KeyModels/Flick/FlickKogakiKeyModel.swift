@@ -33,7 +33,7 @@ struct FlickKogakiKeyModel<Extension: ApplicationSpecificKeyboardViewExtension>:
         }
     }
     func label<ThemeExtension>(width: CGFloat, theme _: ThemeData<ThemeExtension>, states: VariableStates, color _: Color?) -> KeyLabel<Extension> where ThemeExtension: ApplicationSpecificKeyboardViewExtensionLayoutDependentDefaultThemeProvidable {
-        KeyLabel(.text(states.resultModel.results.isEmpty ? "^_^" : "小ﾞﾟ"), width: width)
+        KeyLabel(.text(states.resultModel.results.isEmpty ? "^_^" : "゛゜小"), width: width)  // 入力中は純正と同じ並び
     }
     func backgroundStyleWhenUnpressed<ThemeExtension>(states _: VariableStates, theme: ThemeData<ThemeExtension>) -> UnifiedKeyBackgroundStyleValue where ThemeExtension: ApplicationSpecificKeyboardViewExtensionLayoutDependentDefaultThemeProvidable {
         (theme.normalKeyFillColor.color, theme.normalKeyFillColor.blendMode)

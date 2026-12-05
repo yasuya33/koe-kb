@@ -17,8 +17,6 @@ import OrderedCollections
 import SwiftUtils
 import UIKit
 
-/// KoeStyle: 直前に確定した変換（確定した文字と、その読み）。iOS 標準と同じ「↺」キーで読みに戻す（KeyboardViewController.openApp の koe/undo）
-@MainActor var koeLastCommit: (text: String, reading: String)?
 
 final class InputManager {
     // 入力中の文字列を管理する構造体
@@ -352,10 +350,7 @@ final class InputManager {
     /// 変換を選択した場合に呼ばれる
     @MainActor func complete(candidate: Candidate) {
         self.updateLog(candidate: candidate)
-        let reading = self.composingText.convertTarget  // KoeStyle: 「↺」で読みに戻すため
         self.composingText.prefixComplete(composingCount: candidate.composingCount)
-        // 入力していた分を全部確定したときだけ覚える（文節ごとの途中の確定は戻さない）
-        koeLastCommit = self.composingText.isEmpty ? (candidate.text, reading) : nil
         self.displayedTextManager.updateComposingText(composingText: self.composingText, completedPrefix: candidate.text, isSelected: self.isSelected)
         self.kanaKanjiConverter.updateLearningData(candidate)
         guard !self.composingText.isEmpty else {

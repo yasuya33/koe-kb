@@ -572,20 +572,6 @@ final class KeyboardViewController: UIInputViewController {
     func openApp(scheme: String) {
         // koe: 本体が待機中なら、画面を切り替えずに録音 / 停止だけ伝える
         if self.koeHandleMic(scheme: scheme) { return }
-        // KoeStyle: iOS 標準と同じ「↺」キー（AzooKeyCore/.../Custard/KoeStandardFlickKeys.swift）
-        if scheme.lowercased().hasSuffix("koe/undo") {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()  // 画面が変わらないこともあるので、押したことを振動で伝える
-            if let undo = Self.variableStates.koeUndoAction {
-                // 削除キーの左フリック・コピー履歴の貼り付けを取り消す
-                Self.action.registerAction(undo, variableStates: Self.variableStates)
-            } else if let commit = koeLastCommit, !Self.variableStates.koeHasCandidates,
-                      self.textDocumentProxy.documentContextBeforeInput?.hasSuffix(commit.text) == true {
-                // 直前に確定した変換を消して、読みを入力中に戻す（候補からもう一度選べる）
-                koeLastCommit = nil
-                Self.action.registerActions([.delete(commit.text.count), .input(commit.reading)], variableStates: Self.variableStates)
-            }
-            return
-        }
         // 日本語のURLは使えないので、パーセントエンコーディングを適用する
         guard let encoded = scheme.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: encoded) else {
