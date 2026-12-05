@@ -6,6 +6,7 @@
 
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct KoeSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -20,6 +21,11 @@ struct KoeSettingsSheet: View {
     @State private var confirmReset = false
     @State private var appearance = KoeSettings.appearance
     @State private var standbyMinutes = KoeSettings.standbyMinutes
+    @State private var exportFolder = KoeExport.folderName
+    @State private var exportFormat = KoeExport.format
+    @State private var exportPending = KoeExport.pendingCount
+    @State private var pickFolder = false
+    @State private var exportNote = ""
 
     var body: some View {
         NavigationStack {
@@ -29,6 +35,7 @@ struct KoeSettingsSheet: View {
                 if !usesDevice { serverSection }
                 #endif
                 if usesDevice { aiSection }
+                exportSection
                 standbySection
                 layoutSection
                 appearanceSection
@@ -207,6 +214,57 @@ struct KoeSettingsSheet: View {
             LanguageLayoutSettingView(.englishKeyboardLayout, language: .english)
                 .padding(.vertical)
                 .listRowBackground(KoeTheme.surface)
+        }
+    }
+
+    // MARK: ファイルにも保存（PC と共有しているフォルダなどに 1 件 1 ファイル）
+
+    private var exportSection: some View {
+        Section {
+            Button { pickFolder = true } label: {
+                LabeledContent("保存先フォルダ", value: exportFolder ?? "選んでいない")
+            }
+            .listRowBackground(KoeTheme.surface)
+            if exportFolder != nil {
+                Picker("ファイルの形式", selection: $exportFormat) {
+                    Text("Markdown（.md）").tag("md")
+                    Text("テキスト（.txt）").tag("txt")
+                }
+                .onChange(of: exportFormat) { _, v in KoeExport.format = v }
+                .listRowBackground(KoeTheme.surface)
+                if exportPending > 0 {
+                    Button("保存できていない \(exportPending) 件を送り直す") {
+                        KoeExport.flush()
+                        Task { try? await Task.sleep(for: .seconds(2)); exportPending = KoeExport.pendingCount }
+                    }
+                    .listRowBackground(KoeTheme.surface)
+                }
+                Button("フォルダに保存しない", role: .destructive) {
+                    KoeExport.clearFolder()
+                    exportFolder = nil
+                    exportPending = 0
+                    exportNote = ""
+                }
+                .listRowBackground(KoeTheme.surface)
+            }
+            if !exportNote.isEmpty {
+                Text(exportNote).font(.footnote).foregroundStyle(.secondary)
+                    .listRowBackground(KoeTheme.surface)
+            }
+        } header: {
+            Text("ファイルにも保存")
+        } footer: {
+            Text("文字起こしのたびに、選んだフォルダへ 1 件 1 ファイル（例: 2026-12-05_143012_議事録.md）で保存します。OneDrive・Google ドライブ・Dropbox・iCloud Drive など「ファイル」アプリで選べる場所なら、PC と共有しているフォルダにも置けます。あとから形を変えると同じファイルを書き直します。KoeStyle の履歴を消しても、保存したファイルは消えません。保存できなかったものは、KoeStyle を開いたときに送り直します。")
+        }
+        .fileImporter(isPresented: $pickFolder, allowedContentTypes: [.folder]) { result in
+            do {
+                try KoeExport.setFolder(try result.get())
+                exportFolder = KoeExport.folderName
+                exportPending = 0
+                exportNote = "これからの文字起こしを「\(exportFolder ?? "")」に保存します。"
+            } catch {
+                exportNote = "このフォルダは使えませんでした: \(error.localizedDescription)"
+            }
         }
     }
 

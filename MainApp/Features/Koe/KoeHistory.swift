@@ -15,6 +15,7 @@ struct KoeEntry: Codable, Identifiable, Hashable, Sendable {
     var serverID: Int?      // koe-desk の履歴の番号（あとから形を変えるのに使う）
     var raw: String?        // 整える前の文字起こし（この iPhone で整えたときだけ。元に戻すのに使う）
     var audio: String?      // 文字起こしできなかった録音のファイル名（やり直すと消える）
+    var file: String?       // 設定で選んだフォルダに書き出したときのファイル名（形を変えたら同じファイルを上書きする。KoeExport）
 
     /// 一覧の 2 行目:「14:03・議事録・32分」
     var meta: String {
@@ -93,12 +94,21 @@ final class KoeHistory: ObservableObject {
         items[i].raw = raw
         items[i].audio = nil
         save()
+        KoeExport.save(id)
+    }
+
+    /// 書き出したファイルの名前を覚える（KoeExport から）
+    func setFile(_ id: UUID, name: String) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].file = name
+        save()
     }
 
     private func insert(_ e: KoeEntry) {
         items.insert(e, at: 0)
         while items.count > Self.limit { removeAudio(items.removeLast()) }
         save()
+        if !e.text.isEmpty { KoeExport.save(e.id) }
     }
 
     private func removeAudio(_ e: KoeEntry) {
@@ -112,6 +122,7 @@ final class KoeHistory: ObservableObject {
         items[i].mode = mode
         if let raw { items[i].raw = raw }
         save()
+        KoeExport.save(id)
     }
 
     func delete(_ id: UUID) {
