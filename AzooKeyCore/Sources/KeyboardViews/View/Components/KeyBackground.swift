@@ -9,7 +9,7 @@ struct KeyBackground: View {
     var blendMode: BlendMode
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 6)
+        RoundedRectangle(cornerRadius: 8.5)  // koe: iOS 26 の純正キーボードに合わせて丸く（元は 6）
             .strokeAndFill(
                 fillContent: self.backgroundColor,
                 strokeContent: self.borderColor,

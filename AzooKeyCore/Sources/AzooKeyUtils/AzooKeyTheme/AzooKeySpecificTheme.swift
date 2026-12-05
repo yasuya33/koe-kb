@@ -18,6 +18,8 @@ public enum AzooKeySpecificTheme: ApplicationSpecificTheme {
         case specialKeyColor
         case backgroundColor
         case nativeSpecialKeyColor
+        case koeNativeKeyColor        // koe: iOS 26 の純正キーボードのキー（文字キーも特殊キーも同じ色）
+        case koeNativePushedKeyColor  // koe: 同じく押したとき
 
         public var color: Color {
             switch self {
@@ -31,6 +33,10 @@ public enum AzooKeySpecificTheme: ApplicationSpecificTheme {
                 Design.colors.highlightedKeyColor
             case .nativeSpecialKeyColor:
                 Design.colors.nativeSpecialKeyColor
+            case .koeNativeKeyColor:
+                Color("KoeNativeKeyColor")
+            case .koeNativePushedKeyColor:
+                Color("KoeNativePushedKeyColor")
             }
         }
     }
@@ -68,12 +74,13 @@ extension AzooKeySpecificTheme: ApplicationSpecificKeyboardViewExtensionLayoutDe
         resultBackgroundColor: .dynamic(.clear),
         borderColor: .dynamic(.clear),
         borderWidth: 1,
-        normalKeyFillColor: .color(.white, blendMode: .softLight),
-        specialKeyFillColor: .system(.nativeSpecialKeyColor, blendMode: .softLight),
-        pushedKeyFillColor: .color(.systemGray4, blendMode: .softLight),
+        // koe: iOS 26 の純正に合わせる（文字キーと特殊キーを同じ色に・影なし）。元は白の softLight と特殊キーの別色・影
+        normalKeyFillColor: .system(.koeNativeKeyColor),
+        specialKeyFillColor: .system(.koeNativeKeyColor),
+        pushedKeyFillColor: .system(.koeNativePushedKeyColor),
         suggestKeyFillColor: nil,
         suggestLabelTextColor: nil,
-        keyShadow: .init(color: .color(.black), radius: 0.5, x: 0, y: 0.75)
+        keyShadow: nil
     )
 
     public static let `default` = AzooKeyTheme(

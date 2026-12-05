@@ -72,7 +72,7 @@ extension KeyboardSettingKey where Self == FlickSensitivitySettingKey {
 public struct KeyboardHeightScaleSettingKey: DoubleKeyboardSettingKey {
     public static let title: LocalizedStringKey = "キーボードの高さ"
     public static let explanation: LocalizedStringKey = "キーボードの高さを調整できます。"
-    public static let defaultValue: Double = 1
+    public static let defaultValue: Double = 0.9  // koe: 上の段がある分、純正より高く見えるので低めに（元は 1）
     public static let key: String = "keyboard_height_scale"
 }
 

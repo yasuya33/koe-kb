@@ -44,6 +44,10 @@ struct UnifiedEnterKeyModel<Extension: ApplicationSpecificKeyboardViewExtension>
     }
 
     func label<ThemeExtension>(width: CGFloat, theme: ThemeData<ThemeExtension>, states: VariableStates, color: Color?) -> KeyLabel<Extension> where ThemeExtension: ApplicationSpecificKeyboardViewExtensionLayoutDependentDefaultThemeProvidable {
+        // koe: 純正と同じく、ふつうの改行は「↵」の絵（確定・検索・送信などは文字のまま）
+        if case .return(.default) = states.enterKeyState, theme == ThemeExtension.native {
+            return KeyLabel(.image("return.left"), width: width, textColor: color)
+        }
         let text = Design.language.getEnterKeyText(states.enterKeyState)
         return KeyLabel(.text(text), width: width, textSize: textSize, textColor: color ?? specialTextColor(states: states, theme: theme))
     }
