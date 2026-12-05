@@ -314,6 +314,11 @@ struct KoeSettingsSheet: View {
             LanguageLayoutSettingView(.englishKeyboardLayout, language: .english)
                 .padding(.vertical)
                 .listRowBackground(KoeTheme.surface)
+            // 純正のキーボードに近づける調整（ライブ変換は既定でオフ。フリックの効き方は好みで）
+            BoolSettingView(.liveConversion)
+                .listRowBackground(KoeTheme.surface)
+            FlickSensitivitySettingView(.flickSensitivity)
+                .listRowBackground(KoeTheme.surface)
         }
     }
 
