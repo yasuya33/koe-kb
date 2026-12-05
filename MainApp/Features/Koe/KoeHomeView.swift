@@ -17,7 +17,8 @@ struct KoeHomeView: View {
     @State private var modes: [KoeSettings.Mode] = KoeSettings.usesDevice ? KoeSettings.deviceModes : []
     @State private var mode = KoeSettings.mode
     @State private var showSettings = false
-    @State private var showHistory = false
+    /// 履歴のページへめくる（AppTabView が左右のページにしている）
+    var openHistory: () -> Void = {}
     @State private var copied = false
     @State private var expanded = false
 
@@ -67,9 +68,6 @@ struct KoeHomeView: View {
         }) {
             KoeSettingsSheet()
                 .environmentObject(keyboardConfiguration)
-        }
-        .sheet(isPresented: $showHistory) {
-            KoeHistorySheet()
         }
         .onReceive(NotificationCenter.default.publisher(for: .koeModeChanged)) { _ in mode = KoeSettings.mode }
         .task {
@@ -260,14 +258,14 @@ struct KoeHomeView: View {
                 .onTapGesture { expanded.toggle() }
             Divider().overlay(KoeTheme.stroke)
             Button {
-                showHistory = true
+                openHistory()
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "clock.arrow.circlepath")
                     Text("履歴")
                     Text("\(history.items.count) 件").foregroundStyle(KoeTheme.textTertiary)
                     Spacer()
-                    Text("検索・コピー・共有").font(.caption).foregroundStyle(KoeTheme.textTertiary)
+                    Text("左へめくっても開けます").font(.caption).foregroundStyle(KoeTheme.textTertiary)
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(KoeTheme.textTertiary)
                 }
                 .font(.subheadline.weight(.medium))

@@ -3,9 +3,17 @@ import SwiftUI
 /// KoeStyle: 本体アプリは「声」の画面だけ（azooKey の使い方・着せ替え・拡張・設定のタブは出さない。入力方法の切り替えは声の設定シートにある）
 struct AppTabView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var page = 0  // 0: 最新の文字起こし、1: 履歴（左右にめくる）
 
     var body: some View {
-        KoeHomeView()
+        TabView(selection: $page) {
+            KoeHomeView(openHistory: { withAnimation { page = 1 } })
+                .tag(0)
+            KoeHistorySheet(onBack: { withAnimation { page = 0 } })
+                .tag(1)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .ignoresSafeArea()
             .onAppear {
                 KoeSettings.applyAppearance()
                 #if !KOE_STORE

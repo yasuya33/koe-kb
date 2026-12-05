@@ -22,9 +22,15 @@ struct KoeSettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                #if KOE_STORE
+                placeSection
+                #else
                 if KoeSettings.deviceAvailable { engineSection }
+                #endif
                 if usesDevice { aiSection }
+                #if !KOE_STORE
                 if !usesDevice { serverSection }
+                #endif
                 layoutSection
                 appearanceSection
                 guideSection
@@ -46,6 +52,21 @@ struct KoeSettingsSheet: View {
     }
 
     // MARK: 文字起こしの場所
+
+    /// ストア版: 自宅 PC は無し。クラウドは今後
+    private var placeSection: some View {
+        Section {
+            LabeledContent("この iPhone", value: "使用中")
+                .listRowBackground(KoeTheme.surface)
+            LabeledContent("クラウド", value: "準備中")
+                .foregroundStyle(KoeTheme.textTertiary)
+                .listRowBackground(KoeTheme.surface)
+        } header: {
+            Text("文字起こしの場所")
+        } footer: {
+            Text("声も文章も、この iPhone の外に出ません。初回だけ日本語のモデルをダウンロードします。より高い精度のクラウドは、今後追加する予定です。")
+        }
+    }
 
     private var engineSection: some View {
         Section {

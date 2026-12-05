@@ -496,8 +496,9 @@ final class KoeRecorder: ObservableObject {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("koe-\(UUID().uuidString).m4a")
             writer.begin(try audioFile(url))
             fileURL = url
-            if #available(iOS 26, *), KoeSettings.usesDevice, KoeSettings.mode == "minutes" {
-                minutesJob = KoeMinutes()
+            // 議事録・箇条書き・要約・メール: 長い録音に備えて、録音しながら区切りごとに文字起こしと要約を進める
+            if #available(iOS 26, *), KoeSettings.usesDevice, let style = KoeMinutes.Style(rawValue: KoeSettings.mode) {
+                minutesJob = KoeMinutes(style: style)
                 rotateSegment()
             }
         } catch {
@@ -721,19 +722,20 @@ final class KoeRecorder: ObservableObject {
         guard #available(iOS 26, *), KoeSettings.usesDevice else { return try await upload(fileURL, seconds: seconds) }
         let polishes = KoeSettings.mode != "raw"
         // 議事録: 録音中に進めた分を使う（履歴からやり直すときは、録音全体から作る）
-        let minutesJob = minutes as? KoeMinutes ?? (KoeSettings.mode == "minutes" ? KoeMinutes() : nil)
+        let minutesJob = minutes as? KoeMinutes ?? KoeMinutes.Style(rawValue: KoeSettings.mode).map(KoeMinutes.init(style:))
         // 1 本ずつ、録った順に行う（続けて録ったときに、短い 2 本目が先に入力欄に入らないように。OS も同時の認識の数を絞っている）
         let previous = lastDeviceJob
         let job = Task { () async throws -> Transcript in
             await previous?.value
             if let minutesJob {
                 let r = try await minutesJob.finish(fullFile: fileURL, seconds: seconds)
-                guard let text = r.minutes else { return (r.transcript, r.transcript.isEmpty ? "" : "議事録にできませんでした", "そのまま", nil, "", nil) }
-                return (text, "", "議事録", nil, "", r.transcript)
+                let name = minutesJob.style.name
+                guard let text = r.text else { return (r.transcript, r.transcript.isEmpty ? "" : "\(name)にできませんでした", "原文", nil, "", nil) }
+                return (text, "", name, nil, "", r.transcript)
             }
             let raw = try await KoeDevice.transcribe(fileURL, seconds: seconds)
-            guard polishes, !raw.isEmpty else { return (raw, "", "そのまま", nil, "", nil) }
-            guard let text = await KoeDevice.polish(raw) else { return (raw, "整形なし", "そのまま", nil, "", nil) }
+            guard polishes, !raw.isEmpty else { return (raw, "", "原文", nil, "", nil) }
+            guard let text = await KoeDevice.polish(raw) else { return (raw, "整形なし", "原文", nil, "", nil) }
             return (text, "", "おまかせ", nil, "", raw)
         }
         lastDeviceJob = Task { _ = try? await job.value }

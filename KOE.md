@@ -22,7 +22,7 @@
 - **この iPhone**（`KoeDevice.swift`、iOS 26 以降）
   - 文字起こし: `SpeechTranscriber`（日本語）。動かない機種（iPhone 11 など）は `DictationTranscriber`。日本語のモデルは初回に OS がダウンロードする（アプリを開いたときに始める）。
   - 整形: モードが「おまかせ」のとき、Foundation Models（Apple Intelligence の対応機種だけ）で言いよどみを除いて句読点を整える。使えない・裏での制限・1,500 文字超・15 秒で終わらない・元から離れた結果（`KoePolishCheck.swift`。AI が質問に答えた、要約した、数字や否定を変えたなど）のときは、そのままの文字起こしを使う（「整形なし」と出る）。整える前の文は履歴に残り、「元の言葉」で戻せる。
-  - モードは「おまかせ」「そのまま」「議事録」。履歴の「形を変える」（koe-desk の原文から作り直す）は PC だけ。
+  - モードは「おまかせ」「原文」「箇条書き」「要約」「議事録」「メール」。箇条書き・要約・議事録・メールは `KoeMinutes`（一度に渡せる量なら 1 回で、長ければ区切りごとに要約してからまとめる）。履歴の「形を変える」で、整える前の文からほかの形に作り直せる（「原文に戻す」も）。
   - **議事録**（`KoeMinutes.swift`）: 録音しながら 3 分ごとに区切りのファイル（`koeseg-*.m4a`）を作って文字にし、約 1,500 字（高性能モデルなら 4,000 字）たまるごとに、その部分を要約しておく（直前の要約も渡す）。止めたら残りを要約し、区切りの要約をまとめ直して「要点・決まったこと・やること」の形にする（入りきらなければ何段かに分けてまとめる）。全文は「元の言葉」で見られる。区切りの文字起こしに失敗した・区切りのファイルが欠けたときは、止めた後に録音全体からやり直す。録音中の区切りの要約は Apple の言語モデルだけ（画面を閉じても落ちないように）で、高性能モデルは止めた後と履歴からの作り直しで、画面を開いているときだけ使う（使えなくなったら Apple の言語モデルの大きさで区切り直す）。まとめきれなかったら、区切りの要約をそのまま並べる。要約できなかったら全文を残し、履歴の「議事録」から画面を開いたまま作り直せる。
 - **整形・議事録の AI**（`KoeLLM.swift`）: 標準は Apple の言語モデル。設定で高性能モデル（`KoeLocalLLM.swift`。Qwen3 1.7B / 4B の 4 ビット版を MLX で動かす）を選び、Hugging Face（mlx-community）からダウンロードすると、KoeStyle の画面を開いているときはそちらを使う。iOS では裏に回ったアプリが GPU を使えないので、裏では標準の AI に戻る。裏に回ったらモデルをメモリから手放す。空きメモリが足りなければ読み込まない。**未確認:** 処理の途中で画面を閉じたときに MLX がどうなるか（区切りごとに画面を確かめるので、止まるのはその区切りの途中だけのはず）と、実際の速さ・メモリ。
   - MLX（`mlx-swift-lm` の `MLXLLM`・`MLXLMCommon`）は本体だけに入れ、キーボードには入れない。マクロを使う `MLXHuggingFace` は使わず、ダウンロードと文字分割は自分で書いた（文字分割はアプリにある `ensan-hcl/swift-tokenizers`。本家の swift-transformers は同じ名前のモジュールがぶつかるので入れない）。会話の形（ChatML）も自分で組み立て、Qwen3 の「考える」部分は空にする。
@@ -30,6 +30,10 @@
 - 文字起こしできなかった録音は、どちらの場所でも履歴に残り、あとでやり直せる（やり直すときは、そのとき選んでいる場所を使う）。処理の途中でアプリが終わったときも、次に開いたときに履歴へ移す。
 - アプリを開いたときに自動で待機（マイクを開く）を始めるのは、PC の URL があるか、キーボードから一度録音した後だけ。
 - **未確認（実機でだけ分かる）:** 日本語の精度、待機中（裏）で文字起こしと整形が動くか、録音アプリが裏で約 50 秒で止められないか。
+
+## 画面
+- 本体は左右にめくる 2 ページ（`AppTabView`）: 最初のページは録音ボタンと最新の文字起こしだけ、左へめくると履歴（検索・コピー・共有・形を変える）。
+- 通知のアイコンは本体のアイコン（`MainApp/Resources/azooKey.icon`。中身は KoeStyle）。個人版で azooKey のアイコンが出るのは、同じ ID で前に入れていた azooKey のアイコンを iOS が覚えているため（iPhone の再起動で直ることが多い）。ストア版は ID が違うので起きない。
 
 ## 個人版とストア版（同じコードから 2 種類）
 - **個人版**（今までどおり、Sideloadly で入れる）: `build-ipa.yml`。`Config/Store.xcconfig` は読まない。
@@ -49,6 +53,7 @@
 | 最小の iOS | 本体・ウィジェット 18.0、キーボード 17.6 | 26.0（iPhone の中の文字起こしが iOS 26 からなので、入れた人が必ず使えるように） | `IPHONEOS_DEPLOYMENT_TARGET`（`Store.xcconfig` が全ターゲットを上書き） |
 | entitlements | ターゲットごとの 3 ファイル | `Config/Store.entitlements`（中で `$(KOE_APP_GROUP)`） | 3 つのターゲットの `CODE_SIGN_ENTITLEMENTS = $(KOE_ENTITLEMENTS:default=<個人版のファイル>)`（パッケージには効かない） |
 | キーボードの Info.plist | `Keyboard/Info.plist` | `Keyboard/Info.store.plist`（`NSAllowsArbitraryLoads` なし） | `KOE_PLIST_SUFFIX`。2 つの差は ATS だけで、CI がずれを検査する |
+| 文字起こしの場所 | この iPhone / 自宅 PC | この iPhone だけ（クラウドは「準備中」と表示。自宅 PC の設定は出さない） | `KoeSettings.usesDevice`・`KoeSettingsSheet` の `#if KOE_STORE` |
 | 本体の Info.plist | `MainApp/Info.plist` | `MainApp/Info.store.plist`（azooKey の書類の型 `azooKey.custard`・`azooKey.json` と書類ブラウザを宣言しない。`CFBundleName` は表示名、URL 名は Bundle ID） | `KOE_PLIST_SUFFIX`。決めた差のほかは同じことを CI が検査する |
 | パッケージから見た版 | `personal` | `store` | `KOE_VARIANT` → Info.plist の `KoeVariant` → `KoeKeyboardStore.isStore` |
 | 上流（azooKey）の Google フォームへの送信 | あり | 無し: キーボードの候補の長押しの「フィードバックを送信」と報告の提案を出さず、誤変換の報告の 2 つのフォームは送る処理ごとバイナリから外す（CI がフォームの ID を検査）。単語の共有（`sendSharedWord`）は実行時に止める（画面からも行けない） | `ReportSubmissionHelper.swift`・`KeyboardActionManager+Reporting.swift`・`ResultBar.swift`・`SharedStore.swift` |

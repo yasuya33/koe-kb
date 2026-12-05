@@ -8,7 +8,8 @@ import SwiftUI
 import UIKit
 
 struct KoeHistorySheet: View {
-    @Environment(\.dismiss) private var dismiss
+    /// 最新の文字起こしのページへ戻る（ホームと左右にめくるページの片方として出す）
+    var onBack: () -> Void = {}
     @ObservedObject private var history = KoeHistory.shared
     @State private var query = ""
     @State private var toast: String?
@@ -104,8 +105,13 @@ struct KoeHistorySheet: View {
                 KoeEntryDetail(id: id)
             }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完了") { dismiss() }.tint(KoeTheme.idle)
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        onBack()
+                    } label: {
+                        Label("最新", systemImage: "chevron.left")
+                    }
+                    .tint(KoeTheme.idle)
                 }
             }
         }
@@ -247,33 +253,25 @@ private struct KoeEntryDetail: View {
             }
             .buttonStyle(.bordered)
             .tint(KoeTheme.textPrimary)
-            // この iPhone で整えた文は、整える前の言葉に戻せる（整形で意味が変わっていたとき）
-            if let raw = e.raw, raw != e.text {
-                Button {
-                    history.update(e.id, text: raw, mode: "そのまま")
+            // この iPhone で: 形を変える（原文から、箇条書き・要約・議事録・メールに。整える前の文に戻すことも）
+            if KoeSettings.usesDevice, !e.text.isEmpty {
+                Menu {
+                    ForEach(KoeSettings.deviceModes.filter { $0.id != "auto" && $0.id != "raw" && $0.name != e.mode }) { m in
+                        Button(m.name) { restyle(e, m) }
+                    }
+                    if let raw = e.raw, raw != e.text {
+                        Button("原文に戻す") { history.update(e.id, text: raw, mode: "原文") }
+                    }
                 } label: {
-                    Label("元の言葉", systemImage: "arrow.uturn.backward")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(KoeTheme.processing)
-                .accessibilityLabel("整える前の文字起こしに戻す")
-            }
-            // この iPhone で: 文字起こしを議事録にする（裏で作れなかったときや、あとから議事録にしたいとき）
-            if KoeSettings.usesDevice, e.mode != "議事録", !e.text.isEmpty {
-                Button {
-                    makeMinutes(e)
-                } label: {
-                    Label("議事録", systemImage: "list.bullet.rectangle")
+                    Label("形を変える", systemImage: "wand.and.stars")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 .tint(KoeTheme.processing)
                 .disabled(working != nil)
-                .accessibilityLabel("議事録にする")
             }
             // koe-desk に原文があるときだけ（Tailscale 経由でつながっているとモード一覧が取れる）
-            if e.serverID != nil, !modes.isEmpty {
+            if !KoeSettings.usesDevice, e.serverID != nil, !modes.isEmpty {
                 Menu {
                     ForEach(modes) { m in
                         Button(m.name) { reformat(e, m) }
@@ -332,17 +330,17 @@ private struct KoeEntryDetail: View {
         .background(.ultraThinMaterial)
     }
 
-    /// この iPhone の AI で議事録にする（整える前の文があればそちらから。元の文は「元の言葉」で戻せる）
-    private func makeMinutes(_ e: KoeEntry) {
-        guard #available(iOS 26, *) else { return }
+    /// この iPhone の AI で別の形にする（整える前の文があればそちらから。元の文は「原文に戻す」で戻せる）
+    private func restyle(_ e: KoeEntry, _ m: KoeSettings.Mode) {
+        guard #available(iOS 26, *), let style = KoeMinutes.Style(rawValue: m.id) else { return }
         let source = e.raw ?? e.text
-        working = "議事録にしています…（長い会議は数分かかります。画面を開いたままにしてください）"
+        working = "「\(style.name)」にしています…（長い話は数分かかります。画面を開いたままにしてください）"
         failure = nil
         Task {
-            if let minutes = await KoeMinutes.make(from: source) {
-                history.update(e.id, text: minutes, mode: "議事録", raw: source)
+            if let text = await KoeMinutes.make(from: source, style: style) {
+                history.update(e.id, text: text, mode: style.name, raw: source)
             } else {
-                failure = "議事録にできませんでした。Apple Intelligence がオンか確かめて、画面を開いたままもう一度試してください"
+                failure = "「\(style.name)」にできませんでした。Apple Intelligence がオンか確かめて、画面を開いたままもう一度試してください"
             }
             working = nil
         }

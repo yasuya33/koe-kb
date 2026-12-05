@@ -24,9 +24,13 @@ enum KoeSettings {
     /// この iPhone の中で文字起こしするか（false なら自宅 PC）。選んでいなければ、PC の URL があれば PC、無ければこの iPhone
     static var usesDevice: Bool {
         get {
+            #if KOE_STORE
+            return deviceAvailable  // ストア版は自宅 PC を使わない（この iPhone と、将来のクラウド）
+            #else
             guard deviceAvailable else { return false }
             guard let engine = KoeKeys.defaults.string(forKey: KoeKeys.engine) else { return !hasServer }
             return engine == "device"
+            #endif
         }
         set { KoeKeys.defaults.set(newValue ? "device" : "pc", forKey: KoeKeys.engine) }
     }
@@ -127,7 +131,8 @@ enum KoeSettings {
     }
 
     /// この iPhone で文字起こしするときのモード（ID は koe-desk と同じ）
-    static let deviceModes = [Mode(id: "auto", name: "おまかせ"), Mode(id: "raw", name: "そのまま"), Mode(id: "minutes", name: "議事録")]
+    static let deviceModes = [Mode(id: "auto", name: "おまかせ"), Mode(id: "raw", name: "原文"), Mode(id: "bullets", name: "箇条書き"),
+                              Mode(id: "summary", name: "要約"), Mode(id: "minutes", name: "議事録"), Mode(id: "email", name: "メール")]
 
     /// 整形・議事録に使う高性能モデル（nil なら Apple の言語モデル）
     static var localModel: KoeLocalModel? {
