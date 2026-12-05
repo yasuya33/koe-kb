@@ -16,7 +16,7 @@ import UIKit
 import UserNotifications
 
 enum KoeError: LocalizedError {
-    case noMic, recordFailed, noActivity, noServer, server(Int), noDeviceSpeech, noVoice, timeout, noLocalModel
+    case noMic, recordFailed, noActivity, noServer, server(Int), noDeviceSpeech, noVoice, timeout, noLocalModel, noSpace, noMemory
 
     var errorDescription: String? {
         switch self {
@@ -29,6 +29,8 @@ enum KoeError: LocalizedError {
         case .noVoice: return "声が聞き取れませんでした"
         case .timeout: return "時間内に終わりませんでした"
         case .noLocalModel: return "高性能モデルを用意できませんでした"
+        case .noSpace: return "iPhone の空き容量が足りません"
+        case .noMemory: return "メモリが足りないので、高性能モデルを使えません"
         }
     }
 }
@@ -43,6 +45,7 @@ final class KoeTapWriter: @unchecked Sendable {
     private var _level: Float = 0     // 音量（0〜1）。画面の波形に使う（画面は録音中だけ読む）
     private var segment: AVAudioFile?  // 議事録: 数分ごとの区切りのファイル（録音中に文字起こしと要約を進める）
     private var segmentFrames: AVAudioFramePosition = 0
+    private var segmentBroken = false  // 区切りに書き込めなかった（その区切りは欠けている）
 
     var level: Float { levelLock.withLock { _level } }
 
@@ -60,13 +63,14 @@ final class KoeTapWriter: @unchecked Sendable {
         }
     }
 
-    /// 区切りのファイルを替える（nil で閉じるだけ）。戻り値は閉じたファイルの秒数
-    func swapSegment(_ f: AVAudioFile?) -> Double {
+    /// 区切りのファイルを替える（nil で閉じるだけ）。戻り値は閉じたファイルの秒数と、書き込みに失敗したか
+    func swapSegment(_ f: AVAudioFile?) -> (seconds: Double, broken: Bool) {
         lock.withLock {
-            let secs = Double(segmentFrames) / rate
+            let r = (Double(segmentFrames) / rate, segmentBroken)
             segment = f  // 解放でファイルが確定する
             segmentFrames = 0
-            return secs
+            segmentBroken = false
+            return r
         }
     }
 
@@ -92,7 +96,8 @@ final class KoeTapWriter: @unchecked Sendable {
                     try segment.write(from: buf)
                     segmentFrames += AVAudioFramePosition(buf.frameLength)
                 } catch {
-                    self.segment = nil  // 区切りは失敗しても、止めた後に録音全体からやり直せる
+                    self.segment = nil  // 区切りは失敗しても、止めた後に録音全体からやり直す（swapSegment で知らせる）
+                    segmentBroken = true
                 }
             }
         }
@@ -531,10 +536,11 @@ final class KoeRecorder: ObservableObject {
         var next: (url: URL, file: AVAudioFile)?
         if !closing {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("koeseg-\(UUID().uuidString).m4a")
-            if let f = try? audioFile(url) { next = (url, f) }
+            if let f = try? audioFile(url) { next = (url, f) } else { job.markFailed() }  // 次の区切りが作れない: 抜けが出るので全体から
         }
-        let secs = writer.swapSegment(next?.file)
-        if let old = segmentURL { job.add(segment: old, seconds: secs) }
+        let closed = writer.swapSegment(next?.file)
+        if closed.broken { job.markFailed() }
+        if let old = segmentURL { job.add(segment: old, seconds: closed.seconds) }
         segmentURL = next?.url
         segmentStarted = Date()
     }

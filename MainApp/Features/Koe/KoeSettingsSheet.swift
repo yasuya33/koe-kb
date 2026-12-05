@@ -78,11 +78,14 @@ struct KoeSettingsSheet: View {
             .onChange(of: localModel) { _, v in KoeSettings.localModel = v }
             .listRowBackground(KoeTheme.surface)
             if let m = localModel {
-                if let p = downloads.progress {
+                if let p = downloads.progress, downloads.model == m {
                     ProgressView(value: p) {
                         Text("ダウンロード中（\(Int(p * 100))%）。画面を開いたままにしてください")
                     }
                     .listRowBackground(KoeTheme.surface)
+                } else if downloads.progress != nil {
+                    Text("ほかのモデルをダウンロード中です").font(.footnote).foregroundStyle(KoeTheme.textSecondary)
+                        .listRowBackground(KoeTheme.surface)
                 } else if KoeModelStore.isDownloaded(m) {
                     LabeledContent("状態", value: "ダウンロード済み")
                         .listRowBackground(KoeTheme.surface)

@@ -8,6 +8,7 @@
 import Combine
 import Foundation
 import MLXLLM
+import os
 import MLXLMCommon
 import Tokenizers
 
@@ -21,6 +22,14 @@ enum KoeLocalModel: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .qwen3Small: "Qwen3 1.7B（約 1 GB）"
         case .qwen3Large: "Qwen3 4B（約 2.3 GB）"
+        }
+    }
+
+    /// 読み込んで動かすのに要りそうなメモリ（重み＋作業分の目安）
+    var memoryNeeded: UInt64 {
+        switch self {
+        case .qwen3Small: 1_800_000_000
+        case .qwen3Large: 3_500_000_000
         }
     }
 }
@@ -55,7 +64,27 @@ enum KoeModelStore {
         let files = try JSONDecoder().decode([Entry].self, from: data)
             .filter { $0.type == "file" && ["json", "safetensors", "txt"].contains(($0.path as NSString).pathExtension) }
         let total = max(1, files.reduce(Int64(0)) { $0 + ($1.size ?? 0) })
+        // 空き容量（残しておきたい分も見込む）
+        if let free = try? URL.applicationSupportDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage, free < total + 1_000_000_000 {
+            throw KoeError.noSpace
+        }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true  // 先に付けておく（途中のファイルも iCloud のバックアップに入れない）
+        var d = dir
+        try? d.setResourceValues(values)
+        do {
+            try await fetchAll(files, of: m, into: dir, total: total, progress: progress)
+        } catch {
+            try? FileManager.default.removeItem(at: dir)  // 途中まで落とした分を残さない
+            throw error
+        }
+        FileManager.default.createFile(atPath: dir.appending(path: ".complete").path, contents: nil)
+    }
+
+    private static func fetchAll(_ files: [Entry], of m: KoeLocalModel, into dir: URL, total: Int64,
+                                 progress: @escaping @Sendable (Double) -> Void) async throws {
         var done: Int64 = 0
         for f in files {
             guard let url = URL(string: "https://huggingface.co/\(m.rawValue)/resolve/main/\(f.path)") else { continue }
@@ -67,11 +96,6 @@ enum KoeModelStore {
             done += f.size ?? 0
             progress(Double(done) / Double(total))
         }
-        FileManager.default.createFile(atPath: dir.appending(path: ".complete").path, contents: nil)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        var d = dir
-        try? d.setResourceValues(values)
     }
 
     /// 進み具合を 0.5 秒ごとに知らせながら 1 ファイル取る
@@ -155,13 +179,20 @@ private struct KoeTokenizer: MLXLMCommon.Tokenizer, @unchecked Sendable {
 actor KoeLocalLLM {
     static let shared = KoeLocalLLM()
     private var loaded: (model: KoeLocalModel, container: ModelContainer)?
+    private var loading = false
 
     func respond(_ model: KoeLocalModel, instructions: String, prompt: String, maxTokens: Int) async throws -> String {
+        // 読み込みの途中に来た呼び出しは、読み込みが終わるのを待つ（二重に読み込まない）
+        while loading { try await Task.sleep(for: .milliseconds(200)) }
         let container: ModelContainer
         if let l = loaded, l.model == model {
             container = l.container
         } else {
             loaded = nil
+            // メモリが足りなければ読み込まない（iOS に強制終了されないように。呼び出し側は標準の AI に切り替える）
+            guard UInt64(os_proc_available_memory()) > model.memoryNeeded else { throw KoeError.noMemory }
+            loading = true
+            defer { loading = false }
             container = try await loadModelContainer(from: KoeModelDownloader(), using: KoeTokenizerLoader(), id: model.rawValue)
             loaded = (model, container)
         }
@@ -180,12 +211,14 @@ actor KoeLocalLLM {
 final class KoeModelDownloads: ObservableObject {
     static let shared = KoeModelDownloads()
     @Published private(set) var progress: Double?  // ダウンロード中だけ 0〜1
+    @Published private(set) var model: KoeLocalModel?  // ダウンロード中のモデル
     @Published private(set) var error = ""
     @Published private(set) var version = 0        // 済み・削除で増やす（画面を描き直す）
 
     func start(_ m: KoeLocalModel) {
         guard progress == nil else { return }
         progress = 0
+        model = m
         error = ""
         Task {
             do {
@@ -194,6 +227,7 @@ final class KoeModelDownloads: ObservableObject {
                 self.error = "ダウンロードできませんでした（\(error.localizedDescription)）。Wi-Fi につないで、画面を開いたままもう一度試してください"
             }
             progress = nil
+            model = nil
             version += 1
         }
     }

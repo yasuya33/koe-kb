@@ -15,6 +15,7 @@ final class KoeMinutes {
     private var notes: [String] = []  // 区切りの要約
     private var failed = false
     private var chain: Task<Void, Never>?
+    private var engine = KoeLLM.Engine.apple  // 区切りの要約に使う AI（録音中は Apple の言語モデルだけ）
 
     /// 録音中: 区切りのファイルを文字にし、たまった分を要約しておく（1 つずつ順に）
     func add(segment url: URL, seconds: Double) {
@@ -27,11 +28,16 @@ final class KoeMinutes {
                 let text = try await KoeDevice.transcribe(url, seconds: seconds)
                 transcript += text
                 pending += text
-                await summarizePending(all: false)
+                await summarizePending(all: false)  // 録音中: 画面を閉じても落ちない Apple の言語モデルで
             } catch {
                 failed = true
             }
         }
+    }
+
+    /// 区切りのファイルが欠けた（書き込めなかった・作れなかった）: 止めた後に録音全体からやり直す
+    func markFailed() {
+        failed = true
     }
 
     /// 止めた後: 議事録（要約できなければ nil）と全文。区切りの文字起こしに失敗していたら、録音全体から文字にし直す
@@ -43,7 +49,7 @@ final class KoeMinutes {
             notes = []
         }
         guard !transcript.isEmpty else { return (nil, "") }
-        return (await summarize(), transcript)
+        return (await summarize(allowLocal: true), transcript)
     }
 
     /// 文字起こし済みの文（履歴から「議事録にする」）を議事録にする
@@ -51,21 +57,26 @@ final class KoeMinutes {
         let m = KoeMinutes()
         m.transcript = text
         m.pending = text
-        return await m.summarize()
+        return await m.summarize(allowLocal: true)
     }
 
-    private func summarize() async -> String? {
+    /// 止めた後（か履歴から）: 画面を開いていれば高性能モデルも使う。録音中に要約した分はそのまま使う
+    private func summarize(allowLocal: Bool) async -> String? {
+        engine = KoeLLM.pick(allowLocal: allowLocal)
         await summarizePending(all: true)
         guard pending.isEmpty, !notes.isEmpty else { return nil }
-        return await Self.combine(notes)
+        return await combine(notes)
     }
 
     /// たまった分を区切りの大きさごとに要約する（all なら端数も）。失敗したら残しておき、あとでやり直す
     private func summarizePending(all: Bool) async {
-        let size = KoeLLM.chunkChars
-        while pending.count >= size || (all && !pending.isEmpty) {
-            let part = String(pending.prefix(size))
-            guard let note = await Self.note(part, previous: notes.last) else { return }
+        while pending.count >= engine.chunkChars || (all && !pending.isEmpty) {
+            let part = String(pending.prefix(engine.chunkChars))
+            guard let note = await Self.note(part, previous: notes.last, engine) else {
+                guard engine != .apple else { return }
+                engine = .apple  // 高性能モデルが使えなかった（画面を閉じた・時間切れ）: 標準の AI の大きさで区切り直す
+                continue
+            }
             notes.append(note)
             pending.removeFirst(part.count)
         }
@@ -73,7 +84,7 @@ final class KoeMinutes {
 
     private static let noteInstructions = """
         あなたは会議の記録係です。会議の文字起こしの一部を受け取り、その部分を短い箇条書きにまとめます。
-        要点、決まったこと、やること（担当や期限が分かれば）を書きます。文字起こしに無いことは書きません。箇条書きだけを返します。
+        要点、決まったこと、やること（担当や期限が分かれば）を、全部で 300 字以内で書きます。文字起こしに無いことは書きません。箇条書きだけを返します。
         """
 
     private static let finalInstructions = """
@@ -87,15 +98,16 @@ final class KoeMinutes {
         後の区切りで覆った内容は、後のほうを採用します。要約に無いことは書きません。当てはまるものが無い項目は「なし」と書きます。
         """
 
-    private static func note(_ part: String, previous: String?) async -> String? {
+    private static func note(_ part: String, previous: String?, _ engine: KoeLLM.Engine) async -> String? {
         let context = previous.map { "直前までの要約:\n\($0)\n\n" } ?? ""
-        return await KoeLLM.respond(instructions: noteInstructions, prompt: "\(context)文字起こし（続き）:\n\(part)",
+        return await KoeLLM.respond(engine, instructions: noteInstructions, prompt: "\(context)文字起こし（続き）:\n\(part)",
                                     seconds: 60, maxTokens: 500)
     }
 
-    /// 区切りの要約をまとめる。一度に入りきらなければ、いくつかずつまとめてから（2 段以上）
-    private static func combine(_ notes: [String]) async -> String? {
-        let size = await KoeLLM.chunkChars
+    /// 区切りの要約をまとめる。一度に入りきらなければ、いくつかずつまとめてから（2 段以上）。
+    /// まとめきれなかったら、区切りの要約をつないだものを返す（全文は「元の言葉」に残る）
+    private func combine(_ notes: [String]) async -> String? {
+        let size = engine.chunkChars
         var parts = notes
         while parts.joined(separator: "\n").count > size, parts.count > 1 {
             var groups: [[String]] = [[]]
@@ -108,14 +120,22 @@ final class KoeMinutes {
             guard groups.count < parts.count else { break }  // もう縮まない
             var next: [String] = []
             for g in groups {
-                guard let merged = await KoeLLM.respond(instructions: noteInstructions,
+                guard let merged = await KoeLLM.respond(engine, instructions: noteInstructions,
                                                         prompt: "会議の区切りごとの要約（続き）:\n" + g.joined(separator: "\n"),
-                                                        seconds: 60, maxTokens: 500) else { return nil }
+                                                        seconds: 60, maxTokens: 500) else { return Self.fallback(parts) }
                 next.append(merged)
             }
             parts = next
         }
-        return await KoeLLM.respond(instructions: finalInstructions, prompt: "区切りごとの要約:\n" + parts.joined(separator: "\n\n"),
-                                    seconds: 90, maxTokens: 1200)
+        let joined = parts.joined(separator: "\n\n")
+        guard joined.count <= size,
+              let minutes = await KoeLLM.respond(engine, instructions: Self.finalInstructions, prompt: "区切りごとの要約:\n" + joined,
+                                                 seconds: 90, maxTokens: 1200) else { return Self.fallback(parts) }
+        return minutes
+    }
+
+    /// まとめきれなかったとき: 区切りの要約をそのまま並べる
+    private static func fallback(_ parts: [String]) -> String {
+        "■ 区切りごとの要約（まとめきれなかったので、そのまま並べています）\n" + parts.joined(separator: "\n\n")
     }
 }

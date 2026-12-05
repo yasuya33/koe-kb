@@ -104,10 +104,16 @@ enum KoeDevice {
     /// 言いよどみを除いて句読点を整える。使えない機種・裏での制限・長すぎる・元から離れた結果のときは nil（そのままの文字起こしを使う）
     static func polish(_ raw: String) async -> String? {
         // 一度に渡せる量まで（Apple の言語モデルは約 1,500 字。高性能モデルはもっと多い）
-        guard await raw.count <= KoeLLM.chunkChars,
-              let text = await KoeLLM.respond(instructions: polishInstructions, prompt: "次の文字起こしを整えてください。\n\n\(raw)",
-                                              seconds: 15, maxTokens: min(2000, raw.count + 200)) else { return nil }
-        return KoePolishCheck.isFaithful(raw: raw, polished: text) ? text : nil
+        var engine = await KoeLLM.pick(allowLocal: true)
+        while true {
+            if raw.count <= engine.chunkChars,
+               let text = await KoeLLM.respond(engine, instructions: polishInstructions, prompt: "次の文字起こしを整えてください。\n\n\(raw)",
+                                               seconds: 15, maxTokens: min(2000, raw.count + 200)) {
+                return KoePolishCheck.isFaithful(raw: raw, polished: text) ? text : nil
+            }
+            guard engine != .apple else { return nil }
+            engine = .apple  // 高性能モデルが使えなかったら、標準の AI で
+        }
     }
 
     private static let polishInstructions = """
