@@ -120,7 +120,7 @@ final class KoeMinutes {
             guard groups.count < parts.count else { break }  // もう縮まない
             var next: [String] = []
             for g in groups {
-                guard let merged = await KoeLLM.respond(engine, instructions: noteInstructions,
+                guard let merged = await KoeLLM.respond(engine, instructions: Self.noteInstructions,
                                                         prompt: "会議の区切りごとの要約（続き）:\n" + g.joined(separator: "\n"),
                                                         seconds: 60, maxTokens: 500) else { return Self.fallback(parts) }
                 next.append(merged)
