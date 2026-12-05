@@ -1,0 +1,109 @@
+# koe-store（ストア版のサブスクのクラウド文字起こしの中継）
+
+KoeStyle のストア版で、サブスク（月 980 円・年 9,800 円）を買った人が使う中継です（Cloudflare Workers）。
+個人版の `cloud/koe-cloud`（自分用・合言葉の方式）とは別の Worker で、設定も KV も Secret も分けます。
+
+- **人の見分け方:** アプリが送るサブスクの署名付きの取引（JWS）を、Apple の証明書（Apple Root CA - G3）で検証します。
+  取引の ID は、Secret の `ID_SALT` で HMAC にかけた値（元に戻せない ID）に変えて数えます。
+- **正規のアプリか:** App Attest で確かめます。初回に端末の鍵を登録し、その後は要求ごとに、本文に対する署名と回数を確かめます。
+- **使いすぎ:** 日本時間で月に 30 時間、または日に 4 時間を超えると、止めずに `{"fallback": "month" | "day", "message"}` を返します。
+  アプリは端末内（Speech＋Qwen）で文字起こしして、理由を表示します。上限の値はアプリには見せません。
+- **残すもの:** ID ごとの月の使用量（秒・回数。分布を見るため 400 日）、日の使用量（3 日）、App Attest の公開鍵と回数。
+  録音と文章は残しません（OpenAI に渡して、返事をそのまま返すだけ）。
+- **費用:** KV への書き込みは、文字起こし 1 回につき 3 回です。無料枠は 1 日 1,000 回（文字起こし約 330 回分）なので、
+  使う人が増えたら Workers Paid（月 5 ドル。書き込みは月 100 万回まで）にしてください。
+
+## 手順（PowerShell で。初回の 1 回だけ）
+
+途中で出てくる鍵や合言葉は、チャットや人に見せないでください。どれも画面に出さずに入れる手順にしてあります。
+
+1. **OpenAI の API キーを作る**
+   個人版とは別に、https://platform.openai.com/api-keys でキーを作ります。できれば別の Project にして、費用を分けて見られるようにします。
+   Billing でクレジットを入れ、Limits で月の上限（例: 想定する人数 × 300 円）を決めておきます。
+
+2. **ライブラリを入れる**
+
+   ```powershell
+   cd cloud/koe-store
+   npm install
+   npm test
+   ```
+
+   最後に `koe-store ok` と出れば、検証の処理が動いています。
+
+3. **使用量を数える場所（KV）を作る**
+
+   ```powershell
+   npx wrangler kv namespace create KOE_STORE_USAGE
+   ```
+
+   「設定ファイルに追加しますか」と聞かれたら No を選びます。表示された `id = "..."` は次の手順で使います。
+
+4. **自分用の設定ファイル（git に載らない）を作る**
+
+   ```powershell
+   Copy-Item wrangler.toml wrangler.local.toml
+   notepad wrangler.local.toml
+   ```
+
+   - `ここに KV の ID` を、手順 3 の id に置き換えます。
+   - `[vars]` の中に、Apple の Team ID（App Store Connect → ユーザとアクセス、または developer.apple.com の Membership にある 10 文字）を 1 行足します。
+
+     ```toml
+     TEAM_ID = "ABCDE12345"
+     ```
+
+5. **鍵と Secret を入れる**
+
+   ```powershell
+   npx wrangler secret put OPENAI_API_KEY -c wrangler.local.toml
+   ```
+
+   聞かれたら手順 1 のキーを貼り付けて Enter を押します。続けて、ID を作るための塩と、分布を見るための合言葉を作って入れます。
+
+   ```powershell
+   $g = { -join ((48..57) + (97..122) | Get-Random -Count 32 | ForEach-Object { [char]$_ }) }; $a = & $g; [IO.File]::WriteAllText("$PWD\s.json", "{`"ID_SALT`":`"$(& $g)`",`"ADMIN_TOKEN`":`"$a`"}"); npx wrangler secret bulk s.json -c wrangler.local.toml; Remove-Item s.json; [IO.File]::WriteAllText("$PWD\admin.local.txt", $a)
+   ```
+
+   分布を見るための合言葉は `admin.local.txt` に入ります（git に載りません）。
+   **`ID_SALT` は後から変えないでください。** 変えると、全員の今月の使用量が 0 からになります。
+
+6. **中継を公開する**
+
+   ```powershell
+   npx wrangler deploy -c wrangler.local.toml
+   ```
+
+   最後に `https://koe-store.＜あなたの名前＞.workers.dev` と表示されます。
+
+7. **アプリに中継の場所を教える**（GitHub の Variables。リポジトリのファイルには書きません）
+
+   ```powershell
+   gh variable set KOE_CLOUD_HOST -R yasuya33/koe-kb --body "koe-store.＜あなたの名前＞.workers.dev"
+   ```
+
+   次に TestFlight に上げたビルドから、設定画面にサブスクが出ます。Variables が空のビルドは、クラウドを「準備中」と出し、サブスクも売りません。
+
+## 使い方の分布を見る
+
+```powershell
+Invoke-RestMethod "https://koe-store.＜あなたの名前＞.workers.dev/stats?month=2026-12" -Headers @{ Authorization = "Bearer $(Get-Content admin.local.txt)" }
+```
+
+`users`（その月に使った人数）、`p50` / `p90` / `p99` / `max`（1 人あたりの時間）、`buckets`（時間帯ごとの人数）が返ります。
+
+## 変えたいとき
+
+- **使いすぎの線:** `wrangler.local.toml` の `MONTH_SECONDS`（秒）と `DAY_SECONDS`（秒）を書き換えて、`npx wrangler deploy -c wrangler.local.toml` で反映します。
+- **モデル:** `TRANSCRIBE_MODEL`（例: `gpt-4o-transcribe` で精度を上げると、費用は約 2 倍）と `CHAT_MODEL`。
+- **商品を足す:** `PRODUCT_IDS` に足し、アプリの `KoeSubscription.productIDs` にも足します。
+
+## 試すとき
+
+- TestFlight と App Store の審査での購入は Sandbox です。既定では通します（`ALLOW_SANDBOX = "0"` にすると審査で使えなくなります）。
+- Xcode から直接入れた開発版は、App Attest が開発用の環境になります。試すときだけ `ALLOW_ATTEST_DEV = "1"` を足してください。
+
+## 制限
+
+- KV は書き込みがほかの地域に届くまで最大 60 秒かかるので、同時にたくさん送ると、線を少し超えることがあります（OpenAI の Limits を歯止めにします）。
+- 一度に送る録音は 20 分までです（それより長い録音は端末内で文字にします）。
