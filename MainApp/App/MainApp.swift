@@ -18,6 +18,9 @@ struct MainApp: App {
                 .environmentObject(customizationWalkthrough)
                 .onAppear {
                     AppLaunchTasks.performInitialSetup()
+                    #if KOE_STORE
+                    KoeSubscription.shared.start()  // サブスクの購入・更新・返金を受け取る
+                    #endif
                 }
         }
     }

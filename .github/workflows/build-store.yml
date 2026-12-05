@@ -110,8 +110,9 @@ jobs:
           bid = main["PRODUCT_BUNDLE_IDENTIFIER"]
           assert bid != "com.yasuya.koekb", "ストア版なのに個人版の Bundle ID"
           assert kb["PRODUCT_BUNDLE_IDENTIFIER"] == bid + ".keyboard"
+          assert main["CODE_SIGN_ENTITLEMENTS"] == "Config/Store.Main.entitlements"  # 本体だけ App Attest も持つ
+          assert kb["CODE_SIGN_ENTITLEMENTS"] == "Config/Store.entitlements"
           for t in (main, kb):
-              assert t["CODE_SIGN_ENTITLEMENTS"] == "Config/Store.entitlements"
               assert t["KOE_APP_GROUP"].startswith("group.") and t["KOE_APP_GROUP"] != "group.com.yasuya.koekb"
               assert "KOE_STORE" in t["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].split()
               assert t["KOE_URL_SCHEME"].lower() != "azookey"

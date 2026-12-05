@@ -33,3 +33,10 @@ KOE_PLIST_SUFFIX = .store
 // CODE_SIGN_ENTITLEMENTS を直接上書きするとパッケージのリソースバンドルにも効くので、3 つのターゲットが読む変数にする
 // （pbxproj: CODE_SIGN_ENTITLEMENTS = $(KOE_ENTITLEMENTS:default=<個人版のファイル>)）
 KOE_ENTITLEMENTS = Config/Store.entitlements
+// 本体だけは App Attest（クラウドの中継が正規のアプリかを確かめる）も持つ（pbxproj: $(KOE_MAIN_ENTITLEMENTS:default=…)）
+KOE_MAIN_ENTITLEMENTS = Config/Store.Main.entitlements
+
+// クラウド（サブスク）の中継 cloud/koe-store のホスト名（Info.plist の KoeCloudHost）。
+// リポジトリには書かず、リリースのときに GitHub の Variables の KOE_CLOUD_HOST から入れる（release.yml → app-store-release.sh）。
+// 空のままなら、アプリはクラウドを「準備中」と出し、サブスクも売らない
+KOE_CLOUD_HOST =

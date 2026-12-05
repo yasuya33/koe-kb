@@ -1,0 +1,226 @@
+// koe-store のテスト（node test.mjs）。Apple の根の代わりに自前の根で、取引の JWS と App Attest を作って確かめる
+import assert from "node:assert";
+import * as x509 from "@peculiar/x509";
+import { makeWorker } from "./worker.js";
+
+x509.cryptoProvider.set(crypto);
+const alg = { name: "ECDSA", namedCurve: "P-256", hash: "SHA-256" };
+const te = new TextEncoder();
+const cat = (...a) => { const o = new Uint8Array(a.reduce((n, b) => n + b.length, 0)); let i = 0; for (const b of a) { o.set(b, i); i += b.length; } return o; };
+const sha = async (b) => new Uint8Array(await crypto.subtle.digest("SHA-256", b));
+const b64 = (b) => Buffer.from(b).toString("base64");
+const b64url = (b) => Buffer.from(b).toString("base64url");
+const keys = () => crypto.subtle.generateKey(alg, true, ["sign", "verify"]);
+const notBefore = new Date(Date.now() - 86400000), notAfter = new Date(Date.now() + 86400000 * 30);
+
+async function chain(interOid, leafExt, leafKey) {
+  const rk = await keys(), ik = await keys();
+  const root = await x509.X509CertificateGenerator.createSelfSigned({ serialNumber: "01", name: "CN=Test Root", notBefore, notAfter, signingAlgorithm: alg, keys: rk, extensions: [new x509.BasicConstraintsExtension(true, undefined, true)] });
+  const inter = await x509.X509CertificateGenerator.create({ serialNumber: "02", subject: "CN=Inter", issuer: root.subject, notBefore, notAfter, signingAlgorithm: alg, publicKey: ik.publicKey, signingKey: rk.privateKey, extensions: interOid ? [new x509.Extension(interOid, false, new Uint8Array([5, 0]))] : [] });
+  const lk = leafKey || (await keys());
+  const leaf = await x509.X509CertificateGenerator.create({ serialNumber: "03", subject: "CN=Leaf", issuer: inter.subject, notBefore, notAfter, signingAlgorithm: alg, publicKey: lk.publicKey, signingKey: ik.privateKey, extensions: leafExt });
+  return { root, inter, leaf, lk };
+}
+
+// MARK: 取引の JWS
+const store = await chain("1.2.840.113635.100.6.2.1", [new x509.Extension("1.2.840.113635.100.6.11.1", false, new Uint8Array([5, 0]))]);
+const rootSha = Buffer.from(await sha(new Uint8Array(store.root.rawData))).toString("hex");
+async function jws(payload, c = store) {
+  const h = b64url(te.encode(JSON.stringify({ alg: "ES256", x5c: [c.leaf, c.inter, c.root].map((x) => b64(new Uint8Array(x.rawData))) })));
+  const p = b64url(te.encode(JSON.stringify(payload)));
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, c.lk.privateKey, te.encode(`${h}.${p}`)));
+  return `${h}.${p}.${b64url(sig)}`;
+}
+const tx = (o = {}) => ({ bundleId: "com.koestyle", productId: "com.koestyle.cloud.monthly", environment: "Sandbox", originalTransactionId: "2000000123456789", expiresDate: Date.now() + 3600000, ...o });
+
+// MARK: App Attest
+function enc(v) {
+  const head = (mt, n) => Uint8Array.from(n < 24 ? [(mt << 5) | n] : n < 256 ? [(mt << 5) | 24, n] : n < 65536 ? [(mt << 5) | 25, n >> 8, n & 255] : [(mt << 5) | 26, n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255]);
+  if (typeof v === "number") return head(0, v);
+  if (typeof v === "string") { const b = te.encode(v); return cat(head(3, b.length), b); }
+  if (v instanceof Uint8Array) return cat(head(2, v.length), v);
+  if (Array.isArray(v)) return cat(head(4, v.length), ...v.map(enc));
+  const ks = Object.keys(v);
+  return cat(head(5, ks.length), ...ks.flatMap((k) => [enc(k), enc(v[k])]));
+}
+function rawToDer(raw) {
+  const int = (b) => { let i = 0; while (i < 31 && b[i] === 0) i++; let v = b.subarray(i); if (v[0] & 0x80) v = cat(new Uint8Array([0]), v); return cat(new Uint8Array([2, v.length]), v); };
+  const body = cat(int(raw.subarray(0, 32)), int(raw.subarray(32)));
+  return cat(new Uint8Array([0x30, body.length]), body);
+}
+const u32 = (n) => new Uint8Array([n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255]);
+const TEAM = "TEAM123456";
+const rpHash = await sha(te.encode(`${TEAM}.com.koestyle`));
+const aaguid = cat(te.encode("appattest"), new Uint8Array(7));
+
+async function device(challenge, { rp = rpHash, guid = aaguid, counter = 0 } = {}) {
+  const dk = await keys();
+  const point = new Uint8Array(await crypto.subtle.exportKey("raw", dk.publicKey));
+  const keyIdBytes = await sha(point);
+  const authData = cat(rp, new Uint8Array([0x40]), u32(counter), guid, new Uint8Array([0, 32]), keyIdBytes);
+  const nonce = await sha(cat(authData, await sha(te.encode(challenge))));
+  const ext = cat(new Uint8Array([0x30, 0x24, 0xa1, 0x22, 0x04, 0x20]), nonce);
+  const c = await chain(null, [new x509.Extension("1.2.840.113635.100.8.2", false, ext)], dk);
+  const attestation = enc({ fmt: "apple-appattest", attStmt: { x5c: [new Uint8Array(c.leaf.rawData), new Uint8Array(c.inter.rawData)], receipt: new Uint8Array(4) }, authData });
+  return { dk, keyId: b64(keyIdBytes), attestation: b64(attestation), root: c.root, n: 0 };
+}
+async function assertion(d, path, body, n = ++d.n) {
+  const authenticatorData = cat(rpHash, new Uint8Array([0x40]), u32(n));
+  const nonce = await sha(cat(authenticatorData, await sha(cat(te.encode(`${path}\n`), body))));
+  const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, d.dk.privateKey, nonce));
+  return b64(enc({ signature: rawToDer(raw), authenticatorData }));
+}
+
+// MARK: 中継を動かす
+const kv = new Map();
+const KV = {
+  get: async (k) => kv.get(k)?.v ?? null,
+  put: async (k, v, o = {}) => kv.set(k, { v, metadata: o.metadata }),
+  list: async ({ prefix }) => ({ keys: [...kv].filter(([k]) => k.startsWith(prefix)).map(([name, x]) => ({ name, metadata: x.metadata })), list_complete: true }),
+};
+const env = { OPENAI_API_KEY: "sk", ID_SALT: "salt", TEAM_ID: TEAM, ADMIN_TOKEN: "admin", KOE_USAGE: KV, DAY_SECONDS: "100", MONTH_SECONDS: "1000", CHAT_LIMIT: "2" };
+let upstream = 0;
+globalThis.fetch = async (url) => {
+  upstream++;
+  if (url.includes("transcriptions")) return new Response(JSON.stringify({ text: "こんにちは" }));
+  return new Response(JSON.stringify({ choices: [{ message: { content: "整えた" } }] }));
+};
+
+// App Attest の根は、端末ごとに作ったものではなく 1 つに固定したいので、最初の端末の根を使う
+const challenge0 = (await (await makeWorker({ jwsRootSha256: rootSha, attestRootPem: (await chain(null, [])).root.toString("pem") }).fetch(new Request("https://x/challenge"), env)).json()).challenge;
+const dev = await device(challenge0);
+const worker = makeWorker({ jwsRootSha256: rootSha, attestRootPem: dev.root.toString("pem") });
+const call = (path, init = {}) => worker.fetch(new Request("https://x" + path, init), env);
+const attest = (d, challenge) => call("/attest", { method: "POST", body: JSON.stringify({ keyId: d.keyId, attestation: d.attestation, challenge }) });
+
+// 登録
+assert.equal((await attest(dev, "1.abc.def")).status, 401, "偽の challenge");
+assert.equal((await attest(dev, challenge0)).status, 200, "登録できる");
+assert.equal((await attest(dev, challenge0)).status, 409, "同じ鍵は登録し直せない");
+const ch = async () => (await (await call("/challenge")).json()).challenge;
+{
+  const c = await ch();
+  const other = await device(c); // 別の根（自前の端末の根）で作られた登録は通らない
+  assert.equal((await attest(other, c)).status, 401, "根が違う");
+}
+for (const [opt, why] of [[{ rp: new Uint8Array(32) }, "rpId"], [{ guid: te.encode("appattestdevelop") }, "開発用"], [{ counter: 3 }, "回数が 0 でない"]]) {
+  const c = await ch();
+  const d = await device(c, opt);
+  const w2 = makeWorker({ jwsRootSha256: rootSha, attestRootPem: d.root.toString("pem") });
+  const r = await w2.fetch(new Request("https://x/attest", { method: "POST", body: JSON.stringify({ keyId: d.keyId, attestation: d.attestation, challenge: c }) }), env);
+  assert.equal(r.status, 401, why);
+}
+{
+  const c = await ch();
+  const d = await device(c);
+  const w2 = makeWorker({ jwsRootSha256: rootSha, attestRootPem: d.root.toString("pem") });
+  const post = (body) => w2.fetch(new Request("https://x/attest", { method: "POST", body: JSON.stringify(body) }), env);
+  assert.equal((await post({ keyId: d.keyId, attestation: d.attestation, challenge: await ch() })).status, 401, "別の challenge の登録");
+  assert.equal((await post({ keyId: b64(new Uint8Array(32)), attestation: d.attestation, challenge: c })).status, 401, "keyId が違う");
+  assert.equal((await post({ keyId: "x", attestation: "壊れた", challenge: c })).status, 401, "壊れた登録は 500 にしない");
+}
+
+// 要求
+const audio = (size = 10) => { const f = new FormData(); f.append("file", new File([new Uint8Array(size)], "a.m4a")); return f; };
+async function send(path, { body, seconds, jwsText, d = dev, n } = {}) {
+  const r0 = new Request("https://x" + path, body === undefined ? {} : { method: "POST", body });
+  const bytes = new Uint8Array(await r0.clone().arrayBuffer());
+  const headers = { "x-koe-key": d.keyId, "x-koe-assertion": await assertion(d, path, bytes, n), "x-koe-jws": jwsText ?? (await jws(tx())) };
+  if (r0.headers.get("content-type")) headers["content-type"] = r0.headers.get("content-type");
+  if (seconds) headers["x-koe-seconds"] = String(seconds);
+  return call(path, { method: r0.method, headers, body: body === undefined ? undefined : bytes });
+}
+
+let r = await send("/transcribe", { body: audio(), seconds: 60 });
+assert.equal(r.status, 200);
+assert.equal((await r.json()).text, "こんにちは");
+// 同じ回数のアサーションの使い回し
+r = await send("/transcribe", { body: audio(), seconds: 1, n: dev.n });
+assert.equal(r.status, 401, "使い回し");
+// 本文を差し替えると署名が合わない
+{
+  const f = audio();
+  const req = new Request("https://x/transcribe", { method: "POST", body: f });
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  const a = await assertion(dev, "/transcribe", bytes);
+  const tampered = bytes.slice(); tampered[tampered.length - 20] ^= 1;
+  r = await call("/transcribe", { method: "POST", headers: { "content-type": req.headers.get("content-type"), "x-koe-key": dev.keyId, "x-koe-assertion": a, "x-koe-jws": await jws(tx()) }, body: tampered });
+  assert.equal(r.status, 401, "本文の差し替え");
+}
+assert.equal((await call("/usage", { headers: { "x-koe-key": "unknown", "x-koe-assertion": "AA==" } })).status, 401, "登録していない鍵");
+
+// サブスクの検証
+const fakeStore = await chain("1.2.840.113635.100.6.2.1", [new x509.Extension("1.2.840.113635.100.6.11.1", false, new Uint8Array([5, 0]))]);
+for (const [jwsText, why] of [
+  [await jws(tx(), fakeStore), "Apple 以外の根"],
+  [await jws(tx({ expiresDate: Date.now() - 3600000 })), "期限切れ"],
+  [await jws(tx({ bundleId: "com.other" })), "別のアプリ"],
+  [await jws(tx({ productId: "com.koestyle.other" })), "別の商品"],
+  [await jws(tx({ revocationDate: Date.now() })), "返金済み"],
+  ["a.b.c", "壊れた JWS"],
+  [(await jws(tx())).replace(/\.[^.]+\./, "." + b64url(te.encode(JSON.stringify(tx({ originalTransactionId: "999" })))) + "."), "中身の差し替え"],
+]) {
+  r = await send("/usage", { jwsText });
+  assert.equal(r.status, 403, why);
+  assert.equal((await r.json()).fallback, "subscription", why);
+}
+r = await send("/usage", { jwsText: await jws(tx({ environment: "Sandbox" })) });
+assert.equal(r.status, 200);
+env.ALLOW_SANDBOX = "0";
+r = await send("/usage", { jwsText: await jws(tx({ originalTransactionId: "2000000999", environment: "Sandbox" })) });
+assert.equal(r.status, 403, "ALLOW_SANDBOX=0 で Sandbox を弾く");
+delete env.ALLOW_SANDBOX;
+
+// 日の上限（100 秒）: 60 秒 → 60 秒（ここで超える）→ 次は端末内へ
+r = await send("/transcribe", { body: audio(), seconds: 60 });
+assert.equal((await r.json()).text, "こんにちは");
+const before = upstream;
+r = await send("/transcribe", { body: audio(), seconds: 60 });
+assert.equal(r.status, 200);
+let o = await r.json();
+assert.equal(o.fallback, "day");
+assert.match(o.message, /今日/);
+assert.equal(upstream, before, "端末内へ回すときは OpenAI に送らない");
+o = await (await send("/usage")).json();
+assert.deepEqual([o.month, o.day, o.fallback], [120, 120, "day"]);
+assert.ok(!("limit" in o), "上限は見せない");
+// 大きさからの下限（16000 バイト = 1 秒）と、月の上限（1000 秒）
+const d2 = await device(await ch()); // 別の人（別の取引）は別に数える
+const tx2 = await jws(tx({ originalTransactionId: "2000000555" }));
+{
+  const c = await ch();
+  const d = await device(c);
+  Object.assign(d2, d);
+  const w = makeWorker({ jwsRootSha256: rootSha, attestRootPem: d.root.toString("pem") });
+  assert.equal((await w.fetch(new Request("https://x/attest", { method: "POST", body: JSON.stringify({ keyId: d.keyId, attestation: d.attestation, challenge: c }) }), env)).status, 200);
+}
+env.DAY_SECONDS = "100000";
+r = await send("/transcribe", { body: audio(16000 * 1000), seconds: 1, jwsText: tx2, d: d2 });
+assert.equal((await r.json()).text, "こんにちは");
+o = await (await send("/usage", { jwsText: tx2, d: d2 })).json();
+assert.deepEqual([o.month, o.fallback], [1000, "month"]);
+assert.match(o.message, /今月/);
+r = await send("/transcribe", { body: audio(), seconds: 1, jwsText: tx2, d: d2 });
+assert.equal((await r.json()).fallback, "month");
+
+// 整形（回数の上限 2 回）
+for (let i = 0; i < 2; i++) {
+  r = await send("/chat", { body: JSON.stringify({ instructions: "i", prompt: "p", max_tokens: 10 }) });
+  assert.equal((await r.json()).text, "整えた");
+}
+r = await send("/chat", { body: JSON.stringify({ instructions: "i", prompt: "p" }) });
+assert.equal((await r.json()).fallback, "month");
+env.CHAT_LIMIT = "99";
+assert.equal((await send("/chat", { body: "{bad" })).status, 400);
+assert.equal((await send("/chat", { body: JSON.stringify({ instructions: "i", prompt: "x".repeat(20001) }) })).status, 413);
+
+// 個人を特定しない: KV のキーと値に取引の ID が出ない
+for (const [k, x] of kv) assert.ok(!k.includes("2000000") && !String(x.v).includes("2000000"), k);
+
+// 分布
+assert.equal((await call("/stats", { headers: { authorization: "Bearer bad" } })).status, 401);
+o = await (await call("/stats", { headers: { authorization: "Bearer admin" } })).json();
+assert.equal(o.users, 2);
+assert.equal(o.buckets["0-1h"], 2); // 120 秒と 1000 秒
+assert.equal((await call("/nope")).status, 404);
+console.log("koe-store ok");

@@ -4,6 +4,9 @@
 //  ストア版は自宅 PC の項目を一切出さない（#if KOE_STORE）
 //
 
+#if KOE_STORE
+import StoreKit
+#endif
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -31,12 +34,21 @@ struct KoeSettingsSheet: View {
     @State private var exportPending = KoeExport.pendingCount
     @State private var pickFolder = false
     @State private var exportNote = ""
+    #if KOE_STORE
+    @ObservedObject private var sub = KoeSubscription.shared
+    @State private var cloudOn = KoeSettings.cloudOn
+    @State private var storeUsage = ""
+    @State private var buying = false
+    @State private var showManage = false
+    #endif
 
     var body: some View {
         NavigationStack {
             Form {
                 placeSection
-                #if !KOE_STORE
+                #if KOE_STORE
+                if KoeCloud.configured { storeCloudSection }
+                #else
                 if !usesDevice { serverSection }
                 if place == "cloud" { cloudSection }
                 #endif
@@ -71,11 +83,13 @@ struct KoeSettingsSheet: View {
     private var placeSection: some View {
         Section {
             #if KOE_STORE
-            LabeledContent(Self.localName, value: "使用中")
+            LabeledContent(Self.localName, value: KoeSettings.usesCloud ? "クラウドを使えないとき" : "使用中")
                 .listRowBackground(KoeTheme.surface)
-            LabeledContent("クラウド（高精度）", value: "準備中")
-                .foregroundStyle(KoeTheme.textTertiary)
-                .listRowBackground(KoeTheme.surface)
+            if !KoeCloud.configured {
+                LabeledContent("クラウド（高精度）", value: "準備中")
+                    .foregroundStyle(KoeTheme.textTertiary)
+                    .listRowBackground(KoeTheme.surface)
+            }
             #else
             if KoeSettings.deviceAvailable {
                 Picker("文字起こし", selection: $place) {
@@ -99,7 +113,9 @@ struct KoeSettingsSheet: View {
             Text("文字起こし")
         } footer: {
             #if KOE_STORE
-            Text("ローカルモデルは、音声も文章も端末の外に出しません。初回だけ日本語の音声モデル（OS 標準）をダウンロードします。より精度の高いクラウドは、今後追加する予定です。")
+            Text(KoeCloud.configured
+                 ? "ローカルモデルは、音声も文章も端末の外に出しません。初回だけ日本語の音声モデル（OS 標準）をダウンロードします。より精度の高いクラウドは、下のサブスクで使えます。"
+                 : "ローカルモデルは、音声も文章も端末の外に出しません。初回だけ日本語の音声モデル（OS 標準）をダウンロードします。より精度の高いクラウドは、今後追加する予定です。")
             #else
             Text(place == "cloud"
                  ? "録音を自分の中継（Cloudflare Workers）から OpenAI に送って文字起こしし、整形・要約もクラウドで行います。つながらない・月の上限に達したときは端末内に切り替えます。"
@@ -164,7 +180,7 @@ struct KoeSettingsSheet: View {
         } header: {
             Text("整形・要約の AI（端末内）")
         } footer: {
-            Text(place == "cloud"
+            Text(KoeSettings.usesCloud
                  ? "クラウドで整形・要約できないとき（つながらない・月の上限）に、代わりにこの端末内の AI を使います。端末内の AI は文章を外に出しません。"
                  : appleReason == nil
                  ? "「おまかせ」の整形や、箇条書き・要約・議事録・メールに使います。標準は Apple Intelligence です。Qwen3 は追加でダウンロードする高性能モデルで、KoeStyle の画面を開いているときだけ使います（ほかのときは Apple Intelligence）。どれも文章は端末の外に出しません。"
@@ -172,6 +188,117 @@ struct KoeSettingsSheet: View {
         }
         .id(downloads.version)
     }
+
+    // MARK: クラウド（ストア版。サブスク）
+
+    #if KOE_STORE
+    private var storeCloudSection: some View {
+        Section {
+            if sub.active {
+                Toggle("クラウドで文字起こしする", isOn: $cloudOn)
+                    .onChange(of: cloudOn) { _, v in KoeSettings.cloudOn = v }
+                    .tint(KoeTheme.idle)
+                    .listRowBackground(KoeTheme.surface)
+                if let e = sub.expires, e < .distantFuture {
+                    LabeledContent("次の更新日", value: e.formatted(date: .abbreviated, time: .omitted))
+                        .listRowBackground(KoeTheme.surface)
+                }
+                if !storeUsage.isEmpty {
+                    LabeledContent("今月のクラウド文字起こし", value: storeUsage)
+                        .listRowBackground(KoeTheme.surface)
+                }
+                if let notice = KoeCloud.notice {
+                    Text(notice).font(.footnote).foregroundStyle(KoeTheme.textSecondary)
+                        .listRowBackground(KoeTheme.surface)
+                }
+                Button("サブスクを管理・解約") { showManage = true }
+                    .tint(KoeTheme.idle)
+                    .listRowBackground(KoeTheme.surface)
+            } else if sub.products.isEmpty {
+                Text("読み込み中…").foregroundStyle(KoeTheme.textTertiary)
+                    .listRowBackground(KoeTheme.surface)
+            } else {
+                ForEach(sub.products, id: \.id) { p in
+                    Button {
+                        buy(p)
+                    } label: {
+                        HStack {
+                            Text(p.displayName).foregroundStyle(KoeTheme.textPrimary)
+                            Spacer()
+                            Text("\(p.displayPrice) / \(p.subscription?.subscriptionPeriod.unit == .year ? "年" : "月")")
+                                .foregroundStyle(KoeTheme.idle)
+                        }
+                    }
+                    .disabled(buying)
+                    .listRowBackground(KoeTheme.surface)
+                }
+            }
+            Button("購入を復元") {
+                Task {
+                    do {
+                        try await sub.restore()
+                        cloudOK = true
+                        cloudNote = sub.active ? "復元しました" : "復元できる購入はありませんでした"
+                    } catch {
+                        cloudOK = false
+                        cloudNote = "復元できませんでした: \(error.localizedDescription)"
+                    }
+                }
+            }
+            .tint(KoeTheme.idle)
+            .listRowBackground(KoeTheme.surface)
+            HStack {
+                Link("利用規約", destination: KoeSubscription.termsURL)
+                Spacer()
+                Link("プライバシーポリシー", destination: KoeSubscription.privacyURL)
+            }
+            .font(.footnote)
+            .tint(KoeTheme.idle)
+            .listRowBackground(KoeTheme.surface)
+            if !cloudNote.isEmpty {
+                Text(cloudNote)
+                    .font(.footnote)
+                    .foregroundStyle(cloudOK ? KoeTheme.success : KoeTheme.recording)
+                    .listRowBackground(KoeTheme.surface)
+            }
+        } header: {
+            Text("クラウド（高精度・サブスク）")
+        } footer: {
+            Text("録音を OpenAI に送って文字起こしし、整形・要約もクラウドで行います（KoeStyle の中継には録音も文章も残しません）。つながらないとき、またはたくさん使われた月・日は、止めずに端末内で文字起こしします。\n\nお支払いは購入の確定時に Apple ID に請求されます。期間の終わる 24 時間前までに自動更新をオフにしない限り、同じ期間・料金で自動で更新されます。更新や解約は「サブスクを管理・解約」か、iPhone の設定のサブスクリプションからできます。")
+        }
+        .task {
+            await sub.loadProducts()
+            await sub.refresh()
+            await loadStoreUsage()
+        }
+        .manageSubscriptionsSheet(isPresented: $showManage)
+        .onChange(of: showManage) { _, shown in
+            if !shown { Task { await sub.refresh() } }
+        }
+    }
+
+    private func buy(_ product: Product) {
+        buying = true
+        Task {
+            defer { buying = false }
+            do {
+                if try await sub.purchase(product) {
+                    cloudOK = true
+                    cloudNote = "ありがとうございます。クラウドで文字起こしします"
+                    await loadStoreUsage()
+                }
+            } catch {
+                cloudOK = false
+                cloudNote = "購入できませんでした: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func loadStoreUsage() async {
+        guard sub.active, let u = try? await KoeCloudStore.usage() else { return }
+        storeUsage = String(format: "%.1f 時間", u.month / 3600)
+    }
+    #endif
 
     // MARK: クラウドの接続先（個人版。自分の Cloudflare Workers）
 

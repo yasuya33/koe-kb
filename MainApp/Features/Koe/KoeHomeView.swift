@@ -185,6 +185,14 @@ struct KoeHomeView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                // クラウドを端末内に切り替えている理由（たくさん使われた月・日など）
+                if KoeSettings.usesCloud, let notice = KoeCloud.notice {
+                    Text(notice)
+                        .font(.footnote)
+                        .foregroundStyle(KoeTheme.textTertiary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .frame(maxWidth: .infinity)

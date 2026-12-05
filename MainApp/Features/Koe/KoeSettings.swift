@@ -42,8 +42,18 @@ enum KoeSettings {
     }
     /// この iPhone の流れ（端末内の文字起こしと整形）を使うか（false なら自宅 PC）。クラウドもこの流れの中で文字起こしと整形だけをクラウドに頼む
     static var usesDevice: Bool { deviceAvailable && place != "pc" }
+    #if KOE_STORE
+    /// クラウドで文字起こし・整形するか（ストア版: サブスクが有効で、設定でオフにしていないとき）
+    static var usesCloud: Bool { usesDevice && cloudOn && KoeCloud.configured && KoeSubscription.cachedActive }
+    /// サブスクの間もクラウドを使わない（端末内だけにする）ときは false
+    static var cloudOn: Bool {
+        get { KoeKeys.defaults.object(forKey: "koe.cloudOn") as? Bool ?? true }
+        set { KoeKeys.defaults.set(newValue, forKey: "koe.cloudOn") }
+    }
+    #else
     /// クラウドで文字起こし・整形するか（個人版。接続先を設定してあるときだけ）
     static var usesCloud: Bool { usesDevice && place == "cloud" && KoeCloud.configured }
+    #endif
     /// 見た目: system（端末に合わせる）/ light / dark
     static var appearance: String {
         get { KoeKeys.defaults.string(forKey: KoeKeys.appearance) ?? "system" }

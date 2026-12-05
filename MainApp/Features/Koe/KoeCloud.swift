@@ -1,7 +1,9 @@
 //
 //  KoeCloud.swift
-//  KoeStyle（個人版）: クラウドでの文字起こしと整形。自分の Cloudflare Workers（cloud/koe-cloud）を中継に OpenAI を使う。
-//  OpenAI の鍵は Workers の中だけにあり、アプリが持つのは中継の URL と合言葉だけ。月の上限は中継が止める。
+//  KoeStyle: クラウドでの文字起こしと整形（OpenAI）。OpenAI の鍵は中継（Cloudflare Workers）の中だけにある。
+//  個人版: 自分の中継（cloud/koe-cloud）を、貼った URL の合言葉で呼ぶ。月の上限は中継が止める。
+//  ストア版: サブスクの中継（cloud/koe-store）を、サブスクの署名付きの取引と App Attest で呼ぶ（KoeCloudStore.swift）。
+//    使いすぎた月・日は、中継が「端末内へ」と返す（notice に理由を残して、画面に出す）。
 //  使えない・失敗したときは、呼び出し側（KoeDevice / KoeLLM）が端末内に切り替える
 //
 
@@ -10,12 +12,22 @@ import Foundation
 enum KoeCloud {
     private static let urlKey = "koe.cloudURL"
     private static let tokenKey = "koe.cloudToken"
+    private static let noticeKey = "koe.cloudNotice"
     private static var defaults: UserDefaults { KoeKeys.defaults }
 
     /// 一度に送る録音の長さの上限（OpenAI の文字起こしは長い音声を受けないので、これより長い録音は端末内で文字にする）。
     /// shortcut: 長い録音を区切って送る処理は無い。議事録は 3 分ごとに区切って送るので困らない。おまかせで 20 分を超えて話すなら区切りを足す
     static let maxSeconds: Double = 1200
 
+    #if KOE_STORE
+    /// ストア版の中継。Info.plist の KoeCloudHost（リリースのときに入れる。空ならクラウドは出さない）
+    static var base: String? {
+        guard let h = Bundle.main.object(forInfoDictionaryKey: "KoeCloudHost") as? String,
+              !h.isEmpty, !h.contains("$"), !h.contains("/") else { return nil }
+        return "https://\(h)"
+    }
+    static var configured: Bool { base != nil }
+    #else
     static var base: String? { defaults.string(forKey: urlKey) }
     static var configured: Bool { base != nil && defaults.string(forKey: tokenKey) != nil }
 
@@ -33,6 +45,13 @@ enum KoeCloud {
         defaults.removeObject(forKey: urlKey)
         defaults.removeObject(forKey: tokenKey)
     }
+    #endif
+
+    /// 中継が「端末内へ」と返した理由（たくさん使われた月・日など）。クラウドで文字にできたら消える
+    static var notice: String? {
+        get { defaults.string(forKey: noticeKey) }
+        set { defaults.set(newValue, forKey: noticeKey) }
+    }
 
     // MARK: 中継への問い合わせ
 
@@ -42,36 +61,45 @@ enum KoeCloud {
         var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n".utf8)
         body.append(try Data(contentsOf: file))
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-        var req = try request("transcribe", timeout: 60 + seconds)
-        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        req.setValue(String(Int(seconds.rounded(.up))), forHTTPHeaderField: "X-Koe-Seconds")  // 中継が月の使用量に足す
-        return try await text(URLSession.shared.upload(for: req, from: body))
+        let headers = [
+            "Content-Type": "multipart/form-data; boundary=\(boundary)",
+            "X-Koe-Seconds": String(Int(seconds.rounded(.up))),  // 中継が使用量に足す
+        ]
+        return try text(await send("transcribe", body: body, headers: headers, timeout: 60 + seconds))
     }
 
     /// 指示と文を渡して返事をもらう（整形・要約・議事録）
     static func chat(instructions: String, prompt: String, maxTokens: Int, timeout: Double) async throws -> String {
-        var req = try request("chat", timeout: timeout)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let payload: [String: Any] = ["instructions": instructions, "prompt": prompt, "max_tokens": maxTokens]
-        return try await text(URLSession.shared.upload(for: req, from: JSONSerialization.data(withJSONObject: payload)))
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        return try text(await send("chat", body: body, headers: ["Content-Type": "application/json"], timeout: timeout))
     }
 
+    #if !KOE_STORE
     /// 今月の使用量（秒）と上限（秒）
     static func usage() async throws -> (used: Double, limit: Double) {
-        let (data, res) = try await URLSession.shared.data(for: request("usage", timeout: 15))
+        let (data, res) = try await send("usage", body: nil, headers: [:], timeout: 15)
         try check(res, data)
         let o = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         return ((o?["used"] as? NSNumber)?.doubleValue ?? 0, (o?["limit"] as? NSNumber)?.doubleValue ?? 0)
     }
+    #endif
 
-    private static func request(_ path: String, timeout: Double) throws -> URLRequest {
+    /// body が nil なら GET
+    static func send(_ path: String, body: Data?, headers: [String: String], timeout: Double) async throws -> (Data, URLResponse) {
+        #if KOE_STORE
+        return try await KoeCloudStore.send(path, body: body, headers: headers, timeout: timeout)
+        #else
         guard let base, let token = defaults.string(forKey: tokenKey), let url = URL(string: "\(base)/\(path)") else {
             throw CloudError("クラウドの URL が設定されていません")
         }
         var req = URLRequest(url: url, timeoutInterval: timeout)
-        req.httpMethod = path == "usage" ? "GET" : "POST"
+        req.httpMethod = body == nil ? "GET" : "POST"
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        return req
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        if let body { return try await URLSession.shared.upload(for: req, from: body) }
+        return try await URLSession.shared.data(for: req)
+        #endif
     }
 
     private static func text(_ r: (Data, URLResponse)) throws -> String {
@@ -79,14 +107,25 @@ enum KoeCloud {
         guard let o = try JSONSerialization.jsonObject(with: r.0) as? [String: Any], let t = o["text"] as? String else {
             throw CloudError("クラウドの返事を読めませんでした")
         }
+        notice = nil
         return t
     }
 
-    private static func check(_ res: URLResponse, _ data: Data) throws {
+    /// 失敗なら投げる。ストア版の「端末内へ」（{"fallback", "message"}）は、理由を notice に残して投げる
+    static func check(_ res: URLResponse, _ data: Data) throws {
         let code = (res as? HTTPURLResponse)?.statusCode ?? 0
+        if let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], o["fallback"] is String {
+            let message = o["message"] as? String ?? "端末内で文字起こししています"
+            notice = message
+            throw CloudError(message)
+        }
         switch code {
         case 200: return
+        #if KOE_STORE
+        case 401: throw CloudError("アプリを確かめられませんでした")
+        #else
         case 401: throw CloudError("クラウドの合言葉が違います")
+        #endif
         case 429: throw CloudError("今月のクラウドの上限に達しました")
         default: throw CloudError("クラウドでエラーが起きました（\(code)）")
         }

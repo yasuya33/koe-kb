@@ -1,0 +1,21 @@
+name = "koe-store"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+MONTH_SECONDS = "108000"     # 月（日本時間）にこれを超えたら、その月の残りは端末内（30 時間）
+DAY_SECONDS = "14400"        # 日（日本時間）にこれを超えたら、その日だけ端末内（4 時間）
+FILE_LIMIT = "10000"         # 月の文字起こしの回数の歯止め（超えたら月と同じ扱い）
+CHAT_LIMIT = "5000"          # 月の整形・要約の回数の歯止め
+BUNDLE_ID = "com.koestyle"
+PRODUCT_IDS = "com.koestyle.cloud.monthly,com.koestyle.cloud.yearly"
+TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
+CHAT_MODEL = "gpt-4o-mini"
+# TEAM_ID（Apple の Team ID）は wrangler.local.toml に書く（README の手順）
+# ALLOW_SANDBOX = "0"        # Sandbox（TestFlight・審査）の購入を弾く。審査が通らなくなるので、ふつうは付けない
+# ALLOW_ATTEST_DEV = "1"     # Xcode から直接入れた開発版の App Attest を通す（試すときだけ）
+
+# README の手順で作った KV の ID は wrangler.local.toml に書く
+[[kv_namespaces]]
+binding = "KOE_USAGE"
+id = "ここに KV の ID"

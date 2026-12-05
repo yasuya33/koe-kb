@@ -263,6 +263,10 @@ if [[ "${ACTION}" != "upload-only" ]]; then
     )
     ARCHIVE_COMMAND+=("${AUTHENTICATION_ARGS[@]}")
     ARCHIVE_COMMAND+=("DEVELOPMENT_TEAM=${TEAM_ID}")
+    # KoeStyle: クラウド（サブスク）の中継のホスト名（環境変数 KOE_CLOUD_HOST。無ければクラウドを出さない）
+    if [[ -n "${KOE_CLOUD_HOST:-}" ]]; then
+        ARCHIVE_COMMAND+=("KOE_CLOUD_HOST=${KOE_CLOUD_HOST}")
+    fi
 
     if [[ -n "${BUILD_NUMBER}" ]]; then
         ARCHIVE_COMMAND+=("CURRENT_PROJECT_VERSION=${BUILD_NUMBER}")

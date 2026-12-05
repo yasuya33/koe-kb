@@ -1,0 +1,11 @@
+{
+  "name": "koe-store",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs"
+  },
+  "dependencies": {
+    "@peculiar/x509": "^1.12.3"
+  }
+}
