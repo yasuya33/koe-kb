@@ -164,7 +164,9 @@ struct KoeSettingsSheet: View {
         } header: {
             Text("整形・要約の AI（端末内）")
         } footer: {
-            Text(appleReason == nil
+            Text(place == "cloud"
+                 ? "クラウドで整形・要約できないとき（つながらない・月の上限）に、代わりにこの端末内の AI を使います。端末内の AI は文章を外に出しません。"
+                 : appleReason == nil
                  ? "「おまかせ」の整形や、箇条書き・要約・議事録・メールに使います。標準は Apple Intelligence です。Qwen3 は追加でダウンロードする高性能モデルで、KoeStyle の画面を開いているときだけ使います（ほかのときは Apple Intelligence）。どれも文章は端末の外に出しません。"
                  : "「おまかせ」の整形や、箇条書き・要約・議事録・メールに使います。Apple Intelligence が無い iPhone でも、Qwen3 をダウンロードすれば使えます。KoeStyle を開いていないとき（キーボードから録音したときなど）は、遅くなりますが CPU で動かします。文章は端末の外に出しません。")
         }

@@ -19,15 +19,23 @@ export default {
     const chats = Number((await env.KOE_USAGE.get(chatKey)) || 0);
     const limit = Number(env.LIMIT_SECONDS || 108000);
     const chatLimit = Number(env.CHAT_LIMIT || 5000);
+    const fileKey = `files:${month}`;
+    const files = Number((await env.KOE_USAGE.get(fileKey)) || 0);
+    const fileLimit = Number(env.FILE_LIMIT || 5000);
     const keep = { expirationTtl: 60 * 60 * 24 * 70 }; // 先月分まで残れば足りる
 
-    if (path === "/usage" && req.method === "GET") return json({ used, limit, chats, chatLimit });
+    if (path === "/usage" && req.method === "GET") return json({ used, limit, chats, chatLimit, files, fileLimit });
 
     if (path === "/transcribe" && req.method === "POST") {
-      const seconds = Math.max(1, Math.ceil(Number(req.headers.get("x-koe-seconds")) || 0));
-      if (used + seconds > limit) return json({ error: "monthly limit" }, 429);
-      const file = (await req.formData()).get("file");
+      if (files >= fileLimit) return json({ error: "monthly limit" }, 429);
+      let file;
+      try { file = (await req.formData()).get("file"); } catch { return json({ error: "bad request" }, 400); }
       if (!(file instanceof File)) return json({ error: "no file" }, 400);
+      if (file.size > 25 * 1024 * 1024) return json({ error: "too large" }, 413); // OpenAI が受ける大きさまで
+      // 秒数はアプリの申告。ただし少なめの申告で上限をすり抜けないよう、大きさからの下限（128kbps と見なす）を使う
+      const declared = Math.ceil(Number(req.headers.get("x-koe-seconds")) || 0);
+      const seconds = Math.max(1, declared, Math.ceil(file.size / 16000));
+      if (used + seconds > limit) return json({ error: "monthly limit" }, 429);
       const form = new FormData();
       form.append("file", file, "audio.m4a");
       form.append("model", env.TRANSCRIBE_MODEL || "gpt-4o-mini-transcribe");
@@ -41,24 +49,30 @@ export default {
       if (!r.ok) return json({ error: "upstream", status: r.status }, 502);
       const { text } = await r.json();
       await env.KOE_USAGE.put(secKey, String(used + seconds), keep);
+      await env.KOE_USAGE.put(fileKey, String(files + 1), keep);
       return json({ text: text || "" });
     }
 
     if (path === "/chat" && req.method === "POST") {
       if (chats >= chatLimit) return json({ error: "monthly limit" }, 429);
-      const { instructions, prompt, max_tokens } = await req.json();
+      let body;
+      try { body = await req.json(); } catch { return json({ error: "bad request" }, 400); }
+      const { instructions, prompt, max_tokens } = body || {};
       if (typeof instructions !== "string" || typeof prompt !== "string") return json({ error: "bad request" }, 400);
+      if (instructions.length + prompt.length > 20000) return json({ error: "too large" }, 413); // アプリは 8,000 字ずつ送る
+      const model = env.CHAT_MODEL || "gpt-4o-mini";
       const r = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, "content-type": "application/json" },
         body: JSON.stringify({
-          model: env.CHAT_MODEL || "gpt-4o-mini",
+          model,
           messages: [
             { role: "system", content: instructions },
             { role: "user", content: prompt },
           ],
-          max_tokens: Math.min(Number(max_tokens) || 1000, 4000),
-          temperature: 0.2,
+          max_completion_tokens: Math.min(Number(max_tokens) || 1000, 4000),
+          // 新しい推論モデル（gpt-5 系・o 系）は temperature を受けないので、gpt-4 系のときだけ低くする
+          ...(model.startsWith("gpt-4") ? { temperature: 0.2 } : {}),
         }),
       });
       if (!r.ok) return json({ error: "upstream", status: r.status }, 502);

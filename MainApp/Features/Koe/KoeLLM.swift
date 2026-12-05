@@ -14,7 +14,7 @@ enum KoeLLM {
     /// 使う AI。呼び出しの最初に一度決め、渡す量（chunkChars）と実際に呼ぶ AI を揃える
     enum Engine: Sendable, Equatable {
         case apple
-        case local(KoeLocalModel)
+        case local(KoeLocalModel, gpu: Bool)  // gpu: false なら CPU で（裏に回っても落ちない。遅い）
         case cloud  // 個人版のクラウド（KoeCloud）
 
         /// 一度に渡す文字起こしの量。Apple の言語モデルは一度に読める量が約 4,000 トークンと少ない
@@ -44,25 +44,37 @@ enum KoeLLM {
     /// いま使う AI。高性能モデルは、選んである・ダウンロード済みで、許すとき（録音中の区切りの要約では使わない）・画面を開いているときだけ。
     /// iOS では裏に回ったアプリは GPU を使えず、MLX が落ちうるので。
     /// ただし Apple Intelligence が無い機種では高性能モデルしか無いので、区切りでも裏でも使う（裏では CPU で。respond を参照）
-    @MainActor static func pick(allowLocal: Bool) -> Engine {
-        if KoeSettings.usesCloud { return .cloud }
+    @MainActor static func pick(allowLocal: Bool, cloud: Bool = true) -> Engine {
+        if cloud, KoeSettings.usesCloud { return .cloud }
         guard let m = KoeSettings.localModel, KoeModelStore.isDownloaded(m) else { return .apple }
-        if !appleAvailable { return .local(m) }
-        guard allowLocal, UIApplication.shared.applicationState == .active else { return .apple }
-        return .local(m)
+        let active = UIApplication.shared.applicationState == .active
+        // GPU は、許すとき（止めた後・履歴から）で画面を開いているときだけ。録音中の区切りは、途中で画面がロックしても落ちないよう CPU で
+        if !appleAvailable { return .local(m, gpu: allowLocal && active) }
+        guard allowLocal, active else { return .apple }
+        return .local(m, gpu: true)
+    }
+
+    /// 使えなかったときの次の候補（無ければ nil）。クラウド → 端末内（Apple Intelligence か、無ければ Qwen を CPU で）→ Apple Intelligence
+    @MainActor static func next(after e: Engine) -> Engine? {
+        switch e {
+        case .cloud: pick(allowLocal: false, cloud: false)
+        case .local: appleAvailable ? .apple : nil
+        case .apple: nil
+        }
     }
 
     /// 指示と文を渡して返事をもらう。使えない・時間切れ・失敗のときは nil（呼び出し側は元の文を使うか、Apple の言語モデルでやり直す）
     static func respond(_ engine: Engine, instructions: String, prompt: String, seconds: Double, maxTokens: Int) async -> String? {
         switch engine {
-        case .local(let m):
+        case .local(let m, let gpu):
             // 呼ぶ直前にも、画面を開いているかを確かめる（区切りごとに呼ぶので、途中で閉じたらそこで止める）。
             // 裏に回っていたら、Apple Intelligence があればそちらに任せ（nil を返す）、無ければ GPU の代わりに CPU で動かす（遅いが落ちない）
             let active = await UIApplication.shared.applicationState == .active
             if !active, appleAvailable { return nil }
-            let r = try? await KoeDevice.within(seconds * (active ? 3 : 10)) {
+            let useGPU = gpu && active
+            let r = try? await KoeDevice.within(seconds * (useGPU ? 3 : 10)) {
                 // 既定の装置は Task ごとの値なので、読み込みも生成もこの中で行う
-                try await MLX.Device.withDefaultDevice(active ? .gpu : .cpu) {
+                try await MLX.Device.withDefaultDevice(useGPU ? .gpu : .cpu) {
                     try await KoeLocalLLM.shared.respond(m, instructions: instructions, prompt: prompt, maxTokens: maxTokens)
                 }
             }

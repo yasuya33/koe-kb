@@ -115,8 +115,8 @@ final class KoeMinutes {
                                                seconds: 60, maxTokens: 1200) {
                 return text
             }
-            guard engine != .apple else { return nil }
-            engine = .apple
+            guard let n = KoeLLM.next(after: engine) else { return nil }
+            engine = n
         }
         await summarizePending(all: true)
         guard pending.isEmpty, !notes.isEmpty else { return nil }
@@ -128,8 +128,8 @@ final class KoeMinutes {
         while pending.count >= engine.chunkChars || (all && !pending.isEmpty) {
             let part = String(pending.prefix(engine.chunkChars))
             guard let note = await Self.note(part, previous: notes.last, engine) else {
-                guard engine != .apple else { return }
-                engine = .apple  // 高性能モデルが使えなかった（画面を閉じた・時間切れ）: 標準の AI の大きさで区切り直す
+                guard let n = KoeLLM.next(after: engine) else { return }
+                engine = n  // 使えなかった（画面を閉じた・時間切れ・クラウドの失敗）: 次の候補の大きさで区切り直す
                 continue
             }
             notes.append(note)
