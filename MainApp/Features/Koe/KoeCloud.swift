@@ -13,6 +13,7 @@ enum KoeCloud {
     private static let urlKey = "koe.cloudURL"
     private static let tokenKey = "koe.cloudToken"
     private static let noticeKey = "koe.cloudNotice"
+    private static let pausedKey = "koe.cloudPausedUntil"
     private static var defaults: UserDefaults { KoeKeys.defaults }
 
     /// 一度に送る録音の長さの上限（OpenAI の文字起こしは長い音声を受けないので、これより長い録音は端末内で文字にする）。
@@ -51,6 +52,25 @@ enum KoeCloud {
     static var notice: String? {
         get { defaults.string(forKey: noticeKey) }
         set { defaults.set(newValue, forKey: noticeKey) }
+    }
+
+    /// たくさん使われた日・月の終わりまでは、録音を送らずに端末内で文字にする（送っても端末内へと返るだけなので）
+    static var transcribePaused: Bool {
+        guard let until = defaults.object(forKey: pausedKey) as? Date else { return false }
+        return Date() < until
+    }
+
+    /// 中継の「日」「月」は日本時間で切り替わる
+    private static func pause(_ kind: String) {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        let now = Date()
+        let until: Date? = switch kind {
+        case "day": cal.nextDate(after: now, matching: DateComponents(hour: 0), matchingPolicy: .nextTime)
+        case "month": cal.nextDate(after: now, matching: DateComponents(day: 1, hour: 0), matchingPolicy: .nextTime)
+        default: nil
+        }
+        if let until { defaults.set(until, forKey: pausedKey) }
     }
 
     // MARK: 中継への問い合わせ
@@ -114,9 +134,10 @@ enum KoeCloud {
     /// 失敗なら投げる。ストア版の「端末内へ」（{"fallback", "message"}）は、理由を notice に残して投げる
     static func check(_ res: URLResponse, _ data: Data) throws {
         let code = (res as? HTTPURLResponse)?.statusCode ?? 0
-        if let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], o["fallback"] is String {
+        if let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let kind = o["fallback"] as? String {
             let message = o["message"] as? String ?? "端末内で文字起こししています"
             notice = message
+            pause(kind)
             throw CloudError(message)
         }
         switch code {

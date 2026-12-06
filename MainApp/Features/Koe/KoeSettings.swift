@@ -45,9 +45,9 @@ enum KoeSettings {
     #if KOE_STORE
     /// クラウドで文字起こし・整形するか（ストア版: サブスクが有効で、設定でオフにしていないとき）
     static var usesCloud: Bool { usesDevice && cloudOn && KoeCloud.configured && KoeSubscription.cachedActive }
-    /// サブスクの間もクラウドを使わない（端末内だけにする）ときは false
+    /// クラウドを使うか。OpenAI に送ることに同意して、オンにしたときだけ true（App Store の 5.1.2(i): 外部の AI に送る前に同意を取る）
     static var cloudOn: Bool {
-        get { KoeKeys.defaults.object(forKey: "koe.cloudOn") as? Bool ?? true }
+        get { KoeKeys.defaults.bool(forKey: "koe.cloudOn") }
         set { KoeKeys.defaults.set(newValue, forKey: "koe.cloudOn") }
     }
     #else

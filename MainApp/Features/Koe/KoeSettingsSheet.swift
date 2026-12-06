@@ -40,6 +40,7 @@ struct KoeSettingsSheet: View {
     @State private var storeUsage = ""
     @State private var buying = false
     @State private var showManage = false
+    @State private var askConsent = false
     #endif
 
     var body: some View {
@@ -195,8 +196,11 @@ struct KoeSettingsSheet: View {
     private var storeCloudSection: some View {
         Section {
             if sub.active {
-                Toggle("クラウドで文字起こしする", isOn: $cloudOn)
-                    .onChange(of: cloudOn) { _, v in KoeSettings.cloudOn = v }
+                Toggle("クラウドで文字起こしする", isOn: Binding(
+                    get: { cloudOn },
+                    set: { v in
+                        if v { askConsent = true } else { cloudOn = false; KoeSettings.cloudOn = false }
+                    }))
                     .tint(KoeTheme.idle)
                     .listRowBackground(KoeTheme.surface)
                 if let e = sub.expires, e < .distantFuture {
@@ -272,6 +276,15 @@ struct KoeSettingsSheet: View {
             await loadStoreUsage()
         }
         .manageSubscriptionsSheet(isPresented: $showManage)
+        .alert("録音と文章を OpenAI に送ります", isPresented: $askConsent) {
+            Button("同意して使う") {
+                cloudOn = true
+                KoeSettings.cloudOn = true
+            }
+            Button("使わない", role: .cancel) {}
+        } message: {
+            Text("クラウドで文字起こし・整形するときは、録音と文章を KoeStyle の中継を通して OpenAI（米国）に送ります。中継には残しません。OpenAI は API で受け取った内容を、既定では学習に使いません（不正利用の監視のため最長 30 日保存することがあります）。いつでも設定でオフにできます。")
+        }
         .onChange(of: showManage) { _, shown in
             if !shown { Task { await sub.refresh() } }
         }
@@ -284,8 +297,8 @@ struct KoeSettingsSheet: View {
             do {
                 if try await sub.purchase(product) {
                     cloudOK = true
-                    cloudNote = "ありがとうございます。クラウドで文字起こしします"
-                    await loadStoreUsage()
+                    cloudNote = "ありがとうございます"
+                    if !cloudOn { askConsent = true }  // 送る前に同意を取る
                 }
             } catch {
                 cloudOK = false
@@ -295,7 +308,7 @@ struct KoeSettingsSheet: View {
     }
 
     private func loadStoreUsage() async {
-        guard sub.active, let u = try? await KoeCloudStore.usage() else { return }
+        guard sub.active, cloudOn, let u = try? await KoeCloudStore.usage() else { return }
         storeUsage = String(format: "%.1f 時間", u.month / 3600)
     }
     #endif

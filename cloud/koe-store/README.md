@@ -10,8 +10,9 @@ KoeStyle のストア版で、サブスク（月 980 円・年 9,800 円）を�
   アプリは端末内（Speech＋Qwen）で文字起こしして、理由を表示します。上限の値はアプリには見せません。
 - **残すもの:** ID ごとの月の使用量（秒・回数。分布を見るため 400 日）、日の使用量（3 日）、App Attest の公開鍵と回数。
   録音と文章は残しません（OpenAI に渡して、返事をそのまま返すだけ）。
-- **費用:** KV への書き込みは、文字起こし 1 回につき 3 回です。無料枠は 1 日 1,000 回（文字起こし約 330 回分）なので、
-  使う人が増えたら Workers Paid（月 5 ドル。書き込みは月 100 万回まで）にしてください。
+- **費用:** 最初から Workers Paid（月 5 ドル）にしてください。無料プランは 1 回あたりの CPU 時間が 10ms までで、
+  数分以上の録音（数 MB）の署名の確認だけで超え、お金を払った人が毎回端末内に回されてしまいます。
+  KV への書き込みは文字起こし 1 回につき 3 回で、Paid なら月 100 万回まで含まれます。
 
 ## 手順（PowerShell で。初回の 1 回だけ）
 
@@ -62,10 +63,10 @@ KoeStyle のストア版で、サブスク（月 980 円・年 9,800 円）を�
    聞かれたら手順 1 のキーを貼り付けて Enter を押します。続けて、ID を作るための塩と、分布を見るための合言葉を作って入れます。
 
    ```powershell
-   $g = { -join ((48..57) + (97..122) | Get-Random -Count 32 | ForEach-Object { [char]$_ }) }; $a = & $g; [IO.File]::WriteAllText("$PWD\s.json", "{`"ID_SALT`":`"$(& $g)`",`"ADMIN_TOKEN`":`"$a`"}"); npx wrangler secret bulk s.json -c wrangler.local.toml; Remove-Item s.json; [IO.File]::WriteAllText("$PWD\admin.local.txt", $a)
+   $g = { -join ((48..57) + (97..122) | Get-Random -Count 32 | ForEach-Object { [char]$_ }) }; $a = & $g; $f = "$env:TEMP\koe-store-s.json"; [IO.File]::WriteAllText($f, "{`"ID_SALT`":`"$(& $g)`",`"ADMIN_TOKEN`":`"$a`"}"); npx wrangler secret bulk $f -c wrangler.local.toml; Remove-Item $f; [IO.File]::WriteAllText("$env:LOCALAPPDATA\koe-store-admin.txt", $a)
    ```
 
-   分布を見るための合言葉は `admin.local.txt` に入ります（git に載りません）。
+   一時ファイルは OneDrive の外（`%TEMP%`）に作ってすぐ消します。分布を見るための合言葉は `%LOCALAPPDATA%\koe-store-admin.txt` に入ります（リポジトリにも OneDrive にも入りません）。
    **`ID_SALT` は後から変えないでください。** 変えると、全員の今月の使用量が 0 からになります。
 
 6. **中継を公開する**
@@ -87,7 +88,7 @@ KoeStyle のストア版で、サブスク（月 980 円・年 9,800 円）を�
 ## 使い方の分布を見る
 
 ```powershell
-Invoke-RestMethod "https://koe-store.＜あなたの名前＞.workers.dev/stats?month=2026-12" -Headers @{ Authorization = "Bearer $(Get-Content admin.local.txt)" }
+Invoke-RestMethod "https://koe-store.＜あなたの名前＞.workers.dev/stats?month=2026-12" -Headers @{ Authorization = "Bearer $(Get-Content $env:LOCALAPPDATA\koe-store-admin.txt)" }
 ```
 
 `users`（その月に使った人数）、`p50` / `p90` / `p99` / `max`（1 人あたりの時間）、`buckets`（時間帯ごとの人数）が返ります。
@@ -107,3 +108,5 @@ Invoke-RestMethod "https://koe-store.＜あなたの名前＞.workers.dev/stats?
 
 - KV は書き込みがほかの地域に届くまで最大 60 秒かかるので、同時にたくさん送ると、線を少し超えることがあります（OpenAI の Limits を歯止めにします）。
 - 一度に送る録音は 20 分までです（それより長い録音は端末内で文字にします）。
+- 取引の JWS は、証明書の有効期限を「今」で確かめています。Apple が署名の証明書を入れ替えたあとに古い JWS が弾かれる・課金の猶予期間（Billing Grace Period）の人が端末内に回る、といったことが起きたら、`signedDate` を基準にする形に変えます。
+- 返金はアプリの StoreKit が反映した時点で止まります（アプリが送る JWS は署名に含めているので、古い JWS を差し込むことはできません）。

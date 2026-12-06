@@ -64,9 +64,10 @@ async function device(challenge, { rp = rpHash, guid = aaguid, counter = 0 } = {
   const attestation = enc({ fmt: "apple-appattest", attStmt: { x5c: [new Uint8Array(c.leaf.rawData), new Uint8Array(c.inter.rawData)], receipt: new Uint8Array(4) }, authData });
   return { dk, keyId: b64(keyIdBytes), attestation: b64(attestation), root: c.root, n: 0 };
 }
-async function assertion(d, path, body, n = ++d.n) {
+async function assertion(d, path, body, n = ++d.n, jwsText = "", seconds = "") {
   const authenticatorData = cat(rpHash, new Uint8Array([0x40]), u32(n));
-  const nonce = await sha(cat(authenticatorData, await sha(cat(te.encode(`${path}\n`), body))));
+  const jwsHash = Buffer.from(await sha(te.encode(jwsText))).toString("hex");
+  const nonce = await sha(cat(authenticatorData, await sha(cat(te.encode(`${path}\n${jwsHash}\n${seconds}\n`), body))));
   const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, d.dk.privateKey, nonce));
   return b64(enc({ signature: rawToDer(raw), authenticatorData }));
 }
@@ -125,7 +126,8 @@ const audio = (size = 10) => { const f = new FormData(); f.append("file", new Fi
 async function send(path, { body, seconds, jwsText, d = dev, n } = {}) {
   const r0 = new Request("https://x" + path, body === undefined ? {} : { method: "POST", body });
   const bytes = new Uint8Array(await r0.clone().arrayBuffer());
-  const headers = { "x-koe-key": d.keyId, "x-koe-assertion": await assertion(d, path, bytes, n), "x-koe-jws": jwsText ?? (await jws(tx())) };
+  const j = jwsText ?? (await jws(tx()));
+  const headers = { "x-koe-key": d.keyId, "x-koe-assertion": await assertion(d, path, bytes, n, j, seconds ? String(seconds) : ""), "x-koe-jws": j };
   if (r0.headers.get("content-type")) headers["content-type"] = r0.headers.get("content-type");
   if (seconds) headers["x-koe-seconds"] = String(seconds);
   return call(path, { method: r0.method, headers, body: body === undefined ? undefined : bytes });
@@ -142,10 +144,22 @@ assert.equal(r.status, 401, "使い回し");
   const f = audio();
   const req = new Request("https://x/transcribe", { method: "POST", body: f });
   const bytes = new Uint8Array(await req.arrayBuffer());
-  const a = await assertion(dev, "/transcribe", bytes);
+  const j = await jws(tx());
+  const a = await assertion(dev, "/transcribe", bytes, undefined, j, "60");
   const tampered = bytes.slice(); tampered[tampered.length - 20] ^= 1;
-  r = await call("/transcribe", { method: "POST", headers: { "content-type": req.headers.get("content-type"), "x-koe-key": dev.keyId, "x-koe-assertion": a, "x-koe-jws": await jws(tx()) }, body: tampered });
+  const h = { "content-type": req.headers.get("content-type"), "x-koe-key": dev.keyId, "x-koe-assertion": a, "x-koe-jws": j, "x-koe-seconds": "60" };
+  r = await call("/transcribe", { method: "POST", headers: h, body: tampered });
   assert.equal(r.status, 401, "本文の差し替え");
+  // 署名したときと違う秒数・JWS に差し替える（少なめの申告、返金済みの古い JWS の差し込み）
+  const r2 = new Request("https://x/transcribe", { method: "POST", body: audio() });
+  const ct = r2.headers.get("content-type");
+  const body2 = new Uint8Array(await r2.arrayBuffer());
+  const a2 = await assertion(dev, "/transcribe", body2, undefined, j, "60");
+  r = await call("/transcribe", { method: "POST", headers: { ...h, "content-type": ct, "x-koe-assertion": a2, "x-koe-seconds": "1" }, body: body2 });
+  assert.equal(r.status, 401, "秒数の差し替え");
+  const a3 = await assertion(dev, "/transcribe", body2, undefined, j, "60");
+  r = await call("/transcribe", { method: "POST", headers: { ...h, "content-type": ct, "x-koe-assertion": a3, "x-koe-jws": await jws(tx({ originalTransactionId: "2000000777" })) }, body: body2 });
+  assert.equal(r.status, 401, "JWS の差し替え");
 }
 assert.equal((await call("/usage", { headers: { "x-koe-key": "unknown", "x-koe-assertion": "AA==" } })).status, 401, "登録していない鍵");
 
@@ -209,7 +223,9 @@ for (let i = 0; i < 2; i++) {
   assert.equal((await r.json()).text, "整えた");
 }
 r = await send("/chat", { body: JSON.stringify({ instructions: "i", prompt: "p" }) });
-assert.equal((await r.json()).fallback, "month");
+o = await r.json();
+assert.equal(o.fallback, "chat");
+assert.match(o.message, /整形/);
 env.CHAT_LIMIT = "99";
 assert.equal((await send("/chat", { body: "{bad" })).status, 400);
 assert.equal((await send("/chat", { body: JSON.stringify({ instructions: "i", prompt: "x".repeat(20001) }) })).status, 413);

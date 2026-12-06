@@ -35,7 +35,7 @@ enum KoeDevice {
     /// 録音ファイルを文字にする。モデルが無ければ先にダウンロードする
     static func transcribe(_ url: URL, seconds: Double) async throws -> String {
         // クラウド（個人版）: 失敗・上限・長すぎるときは端末内で
-        if KoeSettings.usesCloud, seconds <= KoeCloud.maxSeconds {
+        if KoeSettings.usesCloud, !KoeCloud.transcribePaused, seconds <= KoeCloud.maxSeconds {
             do { return try await KoeCloud.transcribe(url, seconds: seconds) } catch {
                 await KoeRecorder.shared.log("クラウドで文字起こしできなかったので端末内で: \(error.localizedDescription)")
             }

@@ -10,7 +10,8 @@
 //   GET  /challenge  → {"challenge"}（App Attest の登録に使う。10 分有効。KV には書かない）
 //   POST /attest     {"keyId", "attestation"(base64), "challenge"} → {"ok": true}
 //   以下はヘッダー X-Koe-JWS（取引の JWS）・X-Koe-Key（App Attest の keyId）・X-Koe-Assertion（base64）が要る。
-//   アサーションの clientData は「パス + "\n" + 本文のバイト列」
+//   アサーションの clientData は「パス \n JWS の SHA-256（16 進） \n X-Koe-Seconds（無ければ空） \n 本文のバイト列」
+//   （JWS と秒数も署名に入れて、途中で差し替えられないようにする）
 //   POST /transcribe multipart の file（m4a）、ヘッダー X-Koe-Seconds → {"text"} か {"fallback", "message"}
 //   POST /chat       {"instructions", "prompt", "max_tokens"} → {"text"} か {"fallback", "message"}
 //   GET  /usage      → {"month": 今月の秒数, "day": 今日の秒数, "fallback", "message"}
@@ -42,6 +43,7 @@ const MESSAGES = {
   month: "今月はたくさん使われたので、来月 1 日まで端末内で文字起こししています",
   day: "今日はたくさん使われたので、明日まで端末内で文字起こししています",
   subscription: "サブスクを確認できなかったので、端末内で文字起こししています",
+  chat: "今月はたくさん使われたので、端末内で整形しています",
 };
 const DAY_MS = 86400000;
 
@@ -62,6 +64,8 @@ export function makeWorker(trust) {
     },
   };
 }
+
+class KVError extends Error {}
 
 class Fail extends Error {
   constructor(status, body) {
@@ -118,7 +122,8 @@ async function handle(req, env, trust) {
   const monthLimit = Number(env.MONTH_SECONDS || 108000); // 30 時間
   const dayLimit = Number(env.DAY_SECONDS || 14400); // 4 時間
   const over = m.s >= monthLimit || m.f >= Number(env.FILE_LIMIT || 10000) ? "month" : d >= dayLimit ? "day" : null;
-  const saveMonth = () => kv.put(mKey, JSON.stringify(m), { metadata: { s: m.s }, expirationTtl: 400 * 86400 }); // 分布を見るため 1 年余り残す
+  // 分布を見るため 1 年余り残す。書けなくても（KV の混雑など）、料金のかかった結果は返す
+  const saveMonth = () => kv.put(mKey, JSON.stringify(m), { metadata: { s: m.s }, expirationTtl: 400 * 86400 }).catch((e) => console.log("kv", e?.message));
 
   if (path === "/usage") return json({ month: m.s, day: d, fallback: over, message: over ? MESSAGES[over] : null });
 
@@ -146,12 +151,12 @@ async function handle(req, env, trust) {
     m.s += seconds;
     m.f += 1;
     await saveMonth();
-    await kv.put(dKey, String(d + seconds), { expirationTtl: 3 * 86400 });
+    await kv.put(dKey, String(d + seconds), { expirationTtl: 3 * 86400 }).catch((e) => console.log("kv", e?.message));
     return json({ text: text || "" });
   }
 
   // /chat: 整形・要約は安いので、秒数の上限では止めない（回数の上限だけ）
-  if (m.c >= Number(env.CHAT_LIMIT || 5000)) return json({ fallback: "month", message: MESSAGES.month });
+  if (m.c >= Number(env.CHAT_LIMIT || 5000)) return json({ fallback: "chat", message: MESSAGES.chat });
   let b;
   try { b = JSON.parse(new TextDecoder().decode(body)); } catch { return json({ error: "bad request" }, 400); }
   const { instructions, prompt, max_tokens } = b || {};
@@ -293,12 +298,15 @@ export async function verifyAttestation(bytes, keyId, challenge, env, root, now)
 async function checkAssertion(req, env, path, body) {
   const fail = (why) => { throw new Fail(401, { error: "attest", why }); };
   const keyId = req.headers.get("x-koe-key") || "";
-  const stored = keyId.length <= 100 && JSON.parse((await env.KOE_USAGE.get(`k:${keyId}`)) || "null");
+  const raw = keyId.length <= 100 ? await env.KOE_USAGE.get(`k:${keyId}`).catch(() => { throw new KVError(); }) : null;
+  const stored = JSON.parse(raw || "null");
   if (!stored) fail("unknown key");
   let a;
   try { a = cbor(fromB64(req.headers.get("x-koe-assertion") || "")); } catch { fail("cbor"); }
   if (!(a?.signature instanceof Uint8Array) || !(a.authenticatorData instanceof Uint8Array) || a.authenticatorData.length < 37) fail("format");
-  const clientDataHash = await sha256(concat(new TextEncoder().encode(`${path}\n`), body));
+  const jwsHash = hex(await sha256(new TextEncoder().encode(req.headers.get("x-koe-jws") || "")));
+  const head = `${path}\n${jwsHash}\n${req.headers.get("x-koe-seconds") || ""}\n`;
+  const clientDataHash = await sha256(concat(new TextEncoder().encode(head), body));
   const nonce = await sha256(concat(a.authenticatorData, clientDataHash));
   const key = await crypto.subtle.importKey("spki", fromB64(stored.pub), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
   let sig;
@@ -307,7 +315,11 @@ async function checkAssertion(req, env, path, body) {
   if (!equal(a.authenticatorData.subarray(0, 32), await sha256(new TextEncoder().encode(`${env.TEAM_ID}.${env.BUNDLE_ID || "com.koestyle"}`)))) fail("rpId");
   const n = readU32(a.authenticatorData, 33);
   if (n <= stored.n) fail("counter");
-  await env.KOE_USAGE.put(`k:${keyId}`, JSON.stringify({ ...stored, n }));
+  try {
+    await env.KOE_USAGE.put(`k:${keyId}`, JSON.stringify({ ...stored, n }));
+  } catch {
+    throw new Fail(503, { error: "busy" }); // 401 にすると、アプリが正しい鍵を捨てて登録し直してしまう
+  }
 }
 
 /** 壊れた証明書・base64 なども「App Attest で確かめられない」（401）として返す。アプリは鍵を作り直す */
@@ -316,6 +328,7 @@ async function attestGuard(fn) {
     return await fn();
   } catch (e) {
     if (e instanceof Fail) throw e;
+    if (e instanceof KVError) throw new Fail(503, { error: "busy" });
     throw new Fail(401, { error: "attest", why: "invalid" });
   }
 }

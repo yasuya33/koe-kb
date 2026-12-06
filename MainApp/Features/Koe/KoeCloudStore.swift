@@ -1,7 +1,8 @@
 //
 //  KoeCloudStore.swift
 //  KoeStyle（ストア版）: サブスクの中継（cloud/koe-store）への問い合わせ。
-//  要求ごとに、サブスクの署名付きの取引（JWS）と、App Attest のアサーション（「/パス + 改行 + 本文」に署名）を付ける。
+//  要求ごとに、サブスクの署名付きの取引（JWS）と、App Attest のアサーションを付ける。
+//  アサーションは「/パス \n JWS の SHA-256（16 進） \n X-Koe-Seconds（無ければ空） \n 本文」に署名する（中継の worker.js と同じ形）。
 //  App Attest の鍵は初回に作って中継に登録する。中継が鍵を受け付けなければ（401）、作り直して 1 回だけやり直す
 //
 
@@ -24,7 +25,8 @@ enum KoeCloudStore {
             guard let jws = await KoeSubscription.signedTransaction() else {
                 throw KoeCloud.CloudError("サブスクが有効ではありません")
             }
-            let clientData = Data("/\(path)\n".utf8) + (body ?? Data())
+            let jwsHash = SHA256.hash(data: Data(jws.utf8)).map { String(format: "%02x", $0) }.joined()
+            let clientData = Data("/\(path)\n\(jwsHash)\n\(headers["X-Koe-Seconds"] ?? "")\n".utf8) + (body ?? Data())
             for attempt in 0..<2 {
                 let keyId = try await registeredKey(base: base)
                 let assertion: Data
