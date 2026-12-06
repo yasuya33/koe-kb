@@ -1,6 +1,6 @@
 # koe-store（ストア版のサブスクのクラウド文字起こしの中継）
 
-KoeStyle のストア版で、サブスク（月 980 円・年 9,800 円）を買った人が使う中継です（Cloudflare Workers）。
+KoeStyle のストア版で、「クラウド」のプラン（月 980 円）を買った人が使う中継です（Cloudflare Workers）。
 個人版の `cloud/koe-cloud`（自分用・合言葉の方式）とは別の Worker で、設定も KV も Secret も分けます。
 
 - **人の見分け方:** アプリが送るサブスクの署名付きの取引（JWS）を、Apple の証明書（Apple Root CA - G3）で検証します。
