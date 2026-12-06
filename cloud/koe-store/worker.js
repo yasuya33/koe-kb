@@ -221,7 +221,7 @@ export async function verifyTransaction(jws, env, rootSha256, now) {
     if (txCache.size > 1000) txCache.clear();
     txCache.set(jws, tx);
   }
-  const products = (env.PRODUCT_IDS || "com.koestyle.cloud.monthly,com.koestyle.cloud.yearly").split(",");
+  const products = (env.PRODUCT_IDS || "com.koestyle.cloud.monthly").split(","); // 広告なしのプランの取引は通さない
   const envs = env.ALLOW_SANDBOX === "0" ? ["Production"] : ["Production", "Sandbox"]; // TestFlight と審査は Sandbox
   const ok =
     tx.bundleId === (env.BUNDLE_ID || "com.koestyle") &&

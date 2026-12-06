@@ -40,3 +40,8 @@ KOE_MAIN_ENTITLEMENTS = Config/Store.Main.entitlements
 // リポジトリには書かず、リリースのときに GitHub の Variables の KOE_CLOUD_HOST から入れる（release.yml → app-store-release.sh）。
 // 空のままなら、アプリはクラウドを「準備中」と出し、サブスクも売らない
 KOE_CLOUD_HOST =
+
+// 広告（AdMob。ストア版の本体のホーム画面の下にバナー。パーソナライズしない）。
+// アプリ ID と広告ユニット ID は、リリースのときに Variables の KOE_ADMOB_APP_ID / KOE_ADMOB_BANNER_ID から入れる。
+// アプリ ID が無いと SDK が止まるので、Info.plist では Google のテスト用のアプリ ID を既定にしている。広告ユニット ID が空なら広告は出さない
+KOE_ADMOB_BANNER_ID =

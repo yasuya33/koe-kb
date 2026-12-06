@@ -104,5 +104,9 @@
 	<string>$(KOE_VARIANT)</string>
 	<key>KoeCloudHost</key>
 	<string>$(KOE_CLOUD_HOST)</string>
+	<key>KoeAdUnitID</key>
+	<string>$(KOE_ADMOB_BANNER_ID)</string>
+	<key>GADApplicationIdentifier</key>
+	<string>$(KOE_ADMOB_APP_ID:default=ca-app-pub-3940256099942544~1458002511)</string>
 </dict>
 </plist>

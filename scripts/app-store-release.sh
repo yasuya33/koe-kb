@@ -267,6 +267,13 @@ if [[ "${ACTION}" != "upload-only" ]]; then
     if [[ -n "${KOE_CLOUD_HOST:-}" ]]; then
         ARCHIVE_COMMAND+=("KOE_CLOUD_HOST=${KOE_CLOUD_HOST}")
     fi
+    # KoeStyle: 広告（AdMob）のアプリ ID とバナーの広告ユニット ID（無ければ広告を出さない）
+    if [[ -n "${KOE_ADMOB_APP_ID:-}" ]]; then
+        ARCHIVE_COMMAND+=("KOE_ADMOB_APP_ID=${KOE_ADMOB_APP_ID}")
+    fi
+    if [[ -n "${KOE_ADMOB_BANNER_ID:-}" ]]; then
+        ARCHIVE_COMMAND+=("KOE_ADMOB_BANNER_ID=${KOE_ADMOB_BANNER_ID}")
+    fi
 
     if [[ -n "${BUILD_NUMBER}" ]]; then
         ARCHIVE_COMMAND+=("CURRENT_PROJECT_VERSION=${BUILD_NUMBER}")

@@ -170,6 +170,7 @@ for (const [jwsText, why] of [
   [await jws(tx({ expiresDate: Date.now() - 3600000 })), "期限切れ"],
   [await jws(tx({ bundleId: "com.other" })), "別のアプリ"],
   [await jws(tx({ productId: "com.koestyle.other" })), "別の商品"],
+  [await jws(tx({ productId: "com.koestyle.adfree.monthly" })), "広告なしのプラン"],
   [await jws(tx({ revocationDate: Date.now() })), "返金済み"],
   ["a.b.c", "壊れた JWS"],
   [(await jws(tx())).replace(/\.[^.]+\./, "." + b64url(te.encode(JSON.stringify(tx({ originalTransactionId: "999" })))) + "."), "中身の差し替え"],

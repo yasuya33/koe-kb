@@ -48,7 +48,7 @@ struct KoeSettingsSheet: View {
             Form {
                 placeSection
                 #if KOE_STORE
-                if KoeCloud.configured { storeCloudSection }
+                if KoeCloud.configured || KoeAds.enabled { storeCloudSection }
                 #else
                 if !usesDevice { serverSection }
                 if place == "cloud" { cloudSection }
@@ -215,34 +215,44 @@ struct KoeSettingsSheet: View {
                     Text(notice).font(.footnote).foregroundStyle(KoeTheme.textSecondary)
                         .listRowBackground(KoeTheme.surface)
                 }
+            } else if sub.adFree {
+                LabeledContent("広告なしプラン", value: "利用中")
+                    .listRowBackground(KoeTheme.surface)
+            }
+            if sub.products.isEmpty, !sub.active {
+                Text("読み込み中…").foregroundStyle(KoeTheme.textTertiary)
+                    .listRowBackground(KoeTheme.surface)
+            }
+            ForEach(purchasable, id: \.id) { p in
+                Button {
+                    buy(p)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(p.displayName).foregroundStyle(KoeTheme.textPrimary)
+                            Text(p.id == KoeSubscription.cloudID
+                                 ? (sub.adFree ? "高精度のクラウドで文字起こし・整形（広告なしプランから乗り換え）" : "高精度のクラウドで文字起こし・整形。広告も消えます")
+                                 : "広告を消します（文字起こしは端末内のまま）")
+                                .font(.footnote).foregroundStyle(KoeTheme.textSecondary)
+                        }
+                        Spacer()
+                        Text("\(p.displayPrice) / 月").foregroundStyle(KoeTheme.idle)
+                    }
+                }
+                .disabled(buying)
+                .listRowBackground(KoeTheme.surface)
+            }
+            if sub.active || sub.adFree {
                 Button("サブスクを管理・解約") { showManage = true }
                     .tint(KoeTheme.idle)
                     .listRowBackground(KoeTheme.surface)
-            } else if sub.products.isEmpty {
-                Text("読み込み中…").foregroundStyle(KoeTheme.textTertiary)
-                    .listRowBackground(KoeTheme.surface)
-            } else {
-                ForEach(sub.products, id: \.id) { p in
-                    Button {
-                        buy(p)
-                    } label: {
-                        HStack {
-                            Text(p.displayName).foregroundStyle(KoeTheme.textPrimary)
-                            Spacer()
-                            Text("\(p.displayPrice) / \(p.subscription?.subscriptionPeriod.unit == .year ? "年" : "月")")
-                                .foregroundStyle(KoeTheme.idle)
-                        }
-                    }
-                    .disabled(buying)
-                    .listRowBackground(KoeTheme.surface)
-                }
             }
             Button("購入を復元") {
                 Task {
                     do {
                         try await sub.restore()
                         cloudOK = true
-                        cloudNote = sub.active ? "復元しました" : "復元できる購入はありませんでした"
+                        cloudNote = sub.adFree ? "復元しました" : "復元できる購入はありませんでした"
                     } catch {
                         cloudOK = false
                         cloudNote = "復元できませんでした: \(error.localizedDescription)"
@@ -266,9 +276,9 @@ struct KoeSettingsSheet: View {
                     .listRowBackground(KoeTheme.surface)
             }
         } header: {
-            Text("クラウド（高精度・サブスク）")
+            Text("プラン（クラウド・広告なし）")
         } footer: {
-            Text("録音を OpenAI に送って文字起こしし、整形・要約もクラウドで行います（KoeStyle の中継には録音も文章も残しません）。つながらないとき、またはたくさん使われた月・日は、止めずに端末内で文字起こしします。\n\nお支払いは購入の確定時に Apple ID に請求されます。期間の終わる 24 時間前までに自動更新をオフにしない限り、同じ期間・料金で自動で更新されます。更新や解約は「サブスクを管理・解約」か、iPhone の設定のサブスクリプションからできます。")
+            Text("クラウドのプランは、録音を OpenAI に送って文字起こしし、整形・要約もクラウドで行います（KoeStyle の中継には録音も文章も残しません）。つながらないとき、またはたくさん使われた月・日は、止めずに端末内で文字起こしします。どちらのプランも月額で、広告が消えます。\n\nお支払いは購入の確定時に Apple ID に請求されます。期間の終わる 24 時間前までに自動更新をオフにしない限り、同じ期間・料金で自動で更新されます。更新や解約は「サブスクを管理・解約」か、iPhone の設定のサブスクリプションからできます。")
         }
         .task {
             await sub.loadProducts()
@@ -298,12 +308,19 @@ struct KoeSettingsSheet: View {
                 if try await sub.purchase(product) {
                     cloudOK = true
                     cloudNote = "ありがとうございます"
-                    if !cloudOn { askConsent = true }  // 送る前に同意を取る
+                    if sub.active, !cloudOn { askConsent = true }  // クラウドは、送る前に同意を取る
                 }
             } catch {
                 cloudOK = false
                 cloudNote = "購入できませんでした: \(error.localizedDescription)"
             }
+        }
+    }
+
+    /// 買えるプラン（中継のホスト・広告の枠がビルドに入っているものだけ。持っているものと、クラウドからの格下げは出さない）
+    private var purchasable: [Product] {
+        sub.products.filter { p in
+            p.id == KoeSubscription.cloudID ? !sub.active && KoeCloud.configured : !sub.adFree && KoeAds.enabled
         }
     }
 

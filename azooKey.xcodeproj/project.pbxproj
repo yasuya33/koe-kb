@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		C0E1000000000000000000B2 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = C0E1000000000000000000A2 /* MLXLLM */; };
+		C0E1000000000000000000C2 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = C0E1000000000000000000C1 /* GoogleMobileAds */; };
 		C0E1000000000000000000B3 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = C0E1000000000000000000A3 /* MLXLMCommon */; };
 		C0E1000000000000000000B4 /* Transformers in Frameworks */ = {isa = PBXBuildFile; productRef = C0E1000000000000000000A4 /* Transformers */; };
 		AA0774002026101800000001 /* AzooKeyUtils in Frameworks */ = {isa = PBXBuildFile; productRef = AA0774002026101800000002 /* AzooKeyUtils */; };
@@ -200,6 +201,7 @@
 				C0E1000000000000000000B2 /* MLXLLM in Frameworks */,
 				C0E1000000000000000000B3 /* MLXLMCommon in Frameworks */,
 				C0E1000000000000000000B4 /* Transformers in Frameworks */,
+				C0E1000000000000000000C2 /* GoogleMobileAds in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -370,6 +372,7 @@
 				C0E1000000000000000000A2 /* MLXLLM */,
 				C0E1000000000000000000A3 /* MLXLMCommon */,
 				C0E1000000000000000000A4 /* Transformers */,
+				C0E1000000000000000000C1 /* GoogleMobileAds */,
 			);
 			productName = MainApp;
 			productReference = 1A3DC1C22500D44A002CAA93 /* azooKey.app */;
@@ -515,6 +518,7 @@
 			mainGroup = 1A3DC1B92500D44A002CAA93;
 			packageReferences = (
 				C0E1000000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
+				C0E1000000000000000000C0 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
 			);
 			productRefGroup = 1A3DC1C32500D44A002CAA93 /* Products */;
 			projectDirPath = "";
@@ -1183,9 +1187,22 @@
 				minimumVersion = 3.31.4;
 			};
 		};
+		C0E1000000000000000000C0 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 13.13.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		C0E1000000000000000000C1 /* GoogleMobileAds */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0E1000000000000000000C0 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */;
+			productName = GoogleMobileAds;
+		};
 		C0E1000000000000000000A2 /* MLXLLM */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = C0E1000000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;

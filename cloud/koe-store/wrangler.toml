@@ -8,7 +8,7 @@ DAY_SECONDS = "14400"        # 日（日本時間）にこれを超えたら、�
 FILE_LIMIT = "10000"         # 月の文字起こしの回数の歯止め（超えたら月と同じ扱い）
 CHAT_LIMIT = "5000"          # 月の整形・要約の回数の歯止め
 BUNDLE_ID = "com.koestyle"
-PRODUCT_IDS = "com.koestyle.cloud.monthly,com.koestyle.cloud.yearly"
+PRODUCT_IDS = "com.koestyle.cloud.monthly"  # クラウドのプランだけ（広告なしのプランでは使えない）
 TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
 CHAT_MODEL = "gpt-4o-mini"
 # TEAM_ID（Apple の Team ID）は wrangler.local.toml に書く（README の手順）

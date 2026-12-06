@@ -1,7 +1,8 @@
 # koe-kb: ストア版を署名して TestFlight（App Store Connect）へアップロードする。
 # 起動は、手で（Actions → release-testflight → Run workflow。このファイルが main にあるとき）か、タグ testflight-* の push（main に無くてもよい）。
 # 使う Secrets: APP_STORE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8（.p8 ファイルの中身をそのまま）。
-# 使う Variables: KOE_CLOUD_HOST（クラウドの中継 cloud/koe-store のホスト名。無ければクラウドを出さないアプリになる）。
+# 使う Variables: KOE_CLOUD_HOST（クラウドの中継 cloud/koe-store のホスト名。無ければクラウドを出さないアプリになる）、
+#   KOE_ADMOB_APP_ID・KOE_ADMOB_BANNER_ID（AdMob のアプリ ID とバナーの広告ユニット ID。無ければ広告を出さない）。
 # 公開リポジトリだが、手で起動できるのは書き込み権限のある人だけで、フォークからの PR には Secrets が渡らない
 name: release-testflight
 on:
@@ -52,6 +53,8 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
           KOE_CLOUD_HOST: ${{ vars.KOE_CLOUD_HOST }}
+          KOE_ADMOB_APP_ID: ${{ vars.KOE_ADMOB_APP_ID }}
+          KOE_ADMOB_BANNER_ID: ${{ vars.KOE_ADMOB_BANNER_ID }}
         run: |
           scripts/app-store-release.sh --build-number ${{ github.run_number }} \
             --marketing-version "${{ inputs.marketing_version || '1.0.0' }}" --output-dir build/app-store

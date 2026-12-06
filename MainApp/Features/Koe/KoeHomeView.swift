@@ -52,6 +52,9 @@ struct KoeHomeView: View {
             }
             .scrollIndicators(.hidden)
         }
+        #if KOE_STORE
+        .safeAreaInset(edge: .bottom, spacing: 0) { KoeAdBanner() }  // 広告（プランを買った人には出さない）
+        #endif
         .background(KoeBackdrop(phase: rec.phase))
         .animation(.spring(duration: 0.45), value: rec.phase)
         .animation(.spring(duration: 0.45), value: history.items.first)
