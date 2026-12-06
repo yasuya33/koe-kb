@@ -636,6 +636,13 @@ struct KoeSettingsSheet: View {
             }
             .tint(KoeTheme.textSecondary)
             .listRowBackground(KoeTheme.surface)
+            #if KOE_STORE
+            // ビルドに入った中継・広告の値（空ならリリースの Variables が入っていない）
+            LabeledContent("中継", value: (Bundle.main.object(forInfoDictionaryKey: "KoeCloudHost") as? String).map { $0.isEmpty ? "（空）" : $0 } ?? "（なし）")
+                .font(.footnote).listRowBackground(KoeTheme.surface)
+            LabeledContent("広告枠", value: (Bundle.main.object(forInfoDictionaryKey: "KoeAdUnitID") as? String).map { $0.isEmpty ? "（空）" : $0 } ?? "（なし）")
+                .font(.footnote).listRowBackground(KoeTheme.surface)
+            #endif
         } header: {
             Text("診断")
         } footer: {
