@@ -33,6 +33,9 @@ struct AppTabView: View {
                 if phase == .active {
                     Task {
                         KoeExport.flush()  // フォルダに保存できていなかった分を送り直す
+                        #if KOE_STORE
+                        await KoeSubscription.shared.refresh()  // 期限切れ・別の端末での購入を反映する（updates が来ないことがある）
+                        #endif
                         await KoeRecorder.shared.resumeStandbyIfWanted()
                         await KoeRecorder.shared.prepareDeviceSpeech()  // この iPhone で文字起こしするときだけ: 日本語のモデルを用意する
                     }

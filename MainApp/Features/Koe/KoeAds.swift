@@ -41,18 +41,19 @@ enum KoeAds {
 struct KoeAdBanner: View {
     @ObservedObject private var sub = KoeSubscription.shared
     @State private var loaded = false
+    @State private var width: CGFloat = 0
 
     var body: some View {
-        if !sub.adFree, let unitID = KoeAds.unitID {
-            GeometryReader { geo in
-                let size = currentOrientationAnchoredAdaptiveBanner(width: geo.size.width)
-                BannerContainer(unitID: unitID, size: size, loaded: $loaded)
-                    .frame(width: size.size.width, height: size.size.height)
-                    .frame(maxWidth: .infinity)
-            }
-            .frame(height: loaded ? currentOrientationAnchoredAdaptiveBanner(width: UIScreen.main.bounds.width).size.height : 0)
-            .clipped()
-            .onAppear { KoeAds.startIfNeeded() }
+        // 購入の状態を確かめ終えてから出す（プランを持つ人の端末で SDK を動かさない）
+        if sub.checked, !sub.adFree, let unitID = KoeAds.unitID {
+            let size = currentOrientationAnchoredAdaptiveBanner(width: max(width, 320))
+            BannerContainer(unitID: unitID, size: size, loaded: $loaded)
+                .frame(width: size.size.width, height: loaded ? size.size.height : 0)
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .padding(.top, loaded ? 10 : 0)  // 結果のコピー・共有のボタンと離す（押し間違いを誘わない）
+                .background(GeometryReader { geo in Color.clear.onAppear { width = geo.size.width }.onChange(of: geo.size.width) { _, w in width = w } })
+                .onAppear { KoeAds.startIfNeeded() }
         }
     }
 }
@@ -70,7 +71,10 @@ private struct BannerContainer: UIViewRepresentable {
         return banner
     }
 
-    func updateUIView(_ uiView: BannerView, context: Context) {}
+    func updateUIView(_ uiView: BannerView, context: Context) {
+        // 回転・画面分割で幅が変わったら、大きさを合わせ直す
+        if !CGSizeEqualToSize(uiView.adSize.size, size.size) { uiView.adSize = size }
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(loaded: $loaded) }
 

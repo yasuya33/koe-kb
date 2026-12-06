@@ -190,6 +190,17 @@ if [[ -n "${MARKETING_VERSION}" && ! "${MARKETING_VERSION}" =~ ^[0-9]+([.][0-9]+
     fail "マーケティングバージョンは数字、またはピリオドで区切った数字を指定してください: ${MARKETING_VERSION}"
 fi
 
+# KoeStyle: 広告の ID の入れ忘れ・テスト用の ID のまま出すのを止める
+if [[ "${KOE_ADMOB_APP_ID:-}${KOE_ADMOB_BANNER_ID:-}" == *3940256099942544* ]]; then
+    # テスト用の広告ユニット（アプリ ID は空のままでテスト用が入る）。TestFlight で試すときだけ
+    [[ "${KOE_ALLOW_TEST_ADS:-}" == "1" ]] || fail "Google のテスト用の広告 ID のままです（TestFlight で試すだけなら Variables の KOE_ALLOW_TEST_ADS を 1 に）"
+elif [[ -z "${KOE_ADMOB_APP_ID:-}" && -n "${KOE_ADMOB_BANNER_ID:-}" ]] || [[ -n "${KOE_ADMOB_APP_ID:-}" && -z "${KOE_ADMOB_BANNER_ID:-}" ]]; then
+    fail "KOE_ADMOB_APP_ID と KOE_ADMOB_BANNER_ID は両方入れてください（片方だけだと広告が出ません）"
+fi
+if [[ -z "${KOE_ADMOB_BANNER_ID:-}" ]]; then
+    log "警告: KOE_ADMOB_BANNER_ID が空なので、広告も「広告なし」のプランも出ないアプリになります"
+fi
+
 AUTHENTICATION_ARGS=(-allowProvisioningUpdates)
 USES_API_KEY="NO"
 if [[ -n "${ASC_KEY_PATH}${ASC_KEY_ID}${ASC_ISSUER_ID}" ]]; then

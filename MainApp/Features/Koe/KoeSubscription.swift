@@ -30,6 +30,8 @@ final class KoeSubscription: ObservableObject {
     @Published private(set) var active = KoeSubscription.cachedActive
     /// 広告を出さないか（クラウドか広告なしのプラン）。起動の直後に広告が一瞬出ないよう、前回の値から始める
     @Published private(set) var adFree = UserDefaults.standard.bool(forKey: KoeSubscription.adFreeKey)
+    /// 起動してから一度でも購入の状態を確かめたか。確かめるまでは広告を出さない（入れ直した直後のプランを持つ人に SDK を動かさない）
+    @Published private(set) var checked = false
     @Published private(set) var expires: Date?
     private var updates: Task<Void, Never>?
 
@@ -82,6 +84,7 @@ final class KoeSubscription: ObservableObject {
         expires = cloud
         active = cloud != nil
         adFree = any
+        checked = true
         UserDefaults.standard.set(active, forKey: Self.activeKey)
         UserDefaults.standard.set(adFree, forKey: Self.adFreeKey)
     }

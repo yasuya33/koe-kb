@@ -55,6 +55,7 @@ jobs:
           KOE_CLOUD_HOST: ${{ vars.KOE_CLOUD_HOST }}
           KOE_ADMOB_APP_ID: ${{ vars.KOE_ADMOB_APP_ID }}
           KOE_ADMOB_BANNER_ID: ${{ vars.KOE_ADMOB_BANNER_ID }}
+          KOE_ALLOW_TEST_ADS: ${{ vars.KOE_ALLOW_TEST_ADS }}
         run: |
           scripts/app-store-release.sh --build-number ${{ github.run_number }} \
             --marketing-version "${{ inputs.marketing_version || '1.0.0' }}" --output-dir build/app-store
