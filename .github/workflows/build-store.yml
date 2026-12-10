@@ -85,7 +85,8 @@ jobs:
                   s.update({t["target"]: t["buildSettings"] for t in json.load(open(f"{prefix}-{sc}.json"))})
               return s
           keys = ("PRODUCT_BUNDLE_IDENTIFIER", "KOE_APP_GROUP", "KOE_URL_SCHEME", "KOE_VARIANT", "CODE_SIGN_ENTITLEMENTS",
-                  "INFOPLIST_FILE", "SWIFT_ACTIVE_COMPILATION_CONDITIONS")
+                  "INFOPLIST_FILE", "SWIFT_ACTIVE_COMPILATION_CONDITIONS",
+                  "TARGETED_DEVICE_FAMILY")
           # 個人版: 変数にする前と同じ値
           p = load("personal")
           for name in ("azooKey", "Keyboard"):
@@ -100,6 +101,7 @@ jobs:
               t = p[name]
               assert t["KOE_APP_GROUP"] == "group.com.yasuya.koekb" and t["KOE_URL_SCHEME"] == "azooKey"
               assert t["KOE_VARIANT"] == "personal"
+              assert t["TARGETED_DEVICE_FAMILY"] == "1,2"
               assert "KOE_STORE" not in t.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
           # ストア版
           s = load("settings")
@@ -117,6 +119,7 @@ jobs:
               assert "KOE_STORE" in t["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].split()
               assert t["KOE_URL_SCHEME"].lower() != "azookey"
               assert t["KOE_VARIANT"] == "store"
+              assert t["TARGETED_DEVICE_FAMILY"] == "1"
           assert "KOE_APP" in main["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].split(), "本体の KOE_APP が消えた"
           assert kb["INFOPLIST_FILE"] == "Keyboard/Info.store.plist"
           assert main["INFOPLIST_FILE"] == "MainApp/Info.store.plist"
@@ -141,6 +144,12 @@ jobs:
           test "$(echo "$SCHEME" | tr '[:upper:]' '[:lower:]')" != azookey
           test "$(pb "$APP" KoeVariant)" = store
           for b in "$APP" "$KB" "$WD"; do test "$(pb "$b" MinimumOSVersion)" = 26.0; done
+          # iPhone 専用（UIDeviceFamily が 1 だけ）で、プライバシーの申告が本体・キーボード・ウィジェットに入っている
+          for b in "$APP" "$KB" "$WD"; do
+            test "$(pb "$b" UIDeviceFamily:0)" = 1
+            if pb "$b" UIDeviceFamily:1 > /dev/null 2>&1; then echo "$b が iPhone 以外も対象にしている"; exit 1; fi
+            plutil -lint "$b/PrivacyInfo.xcprivacy"
+          done
           test "$(pb "$KB" KoeVariant)" = store
           # azooKey の書類の型（custard / json）を宣言していない
           for k in CFBundleDocumentTypes UTExportedTypeDeclarations; do

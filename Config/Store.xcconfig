@@ -17,6 +17,9 @@ KOE_URL_SCHEME = koestyle
 // iPhone の中の文字起こし（SpeechTranscriber）が iOS 26 からなので、ストア版は入れた人が必ず使えるように iOS 26 以降だけにする
 IPHONEOS_DEPLOYMENT_TARGET = 26.0
 
+// ストア版は iPhone 専用（本体・キーボード・ウィジェット。個人版はプロジェクト設定の 1,2 のまま）
+TARGETED_DEVICE_FAMILY = 1
+
 // コンパイルフラグ（プロジェクト設定の SWIFT_ACTIVE_COMPILATION_CONDITIONS に足される。パッケージには届かない）:
 // 非公開 API（KoeHostReturn）とループバックの窓口（KoeLocalServer）を外し、キーボードとの受け渡しを App Group にする
 KOE_SWIFT_CONDITIONS = KOE_STORE
