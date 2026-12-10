@@ -5,7 +5,7 @@
 
 | 商品 | 商品 ID（Product ID） | 期間 | 価格 | できること |
 |---|---|---|---|---|
-| KoeStyle クラウド | `com.koestyle.cloud.monthly` | 1 か月 | 980 円 | 高精度のクラウドで文字起こし・整形、広告なし |
+| KoeStyle クラウド | `com.koestyle.cloud.monthly` | 1 か月 | 980 円 | 高精度のクラウドで文字起こし・整形、テンプレートと追加の指示、広告なし |
 | KoeStyle 広告なし | `com.koestyle.adfree.monthly` | 1 か月 | 160 円 | 広告なし（文字起こしは端末内のまま） |
 
 - 980 円は、競合（Notta 約 1,185〜1,317 円、LINE WORKS AiNote（旧 CLOVA Note）約 1,440〜1,600 円、Superwhisper 8.49 ドル、Wispr Flow 15 ドル）より少し安い値段です。

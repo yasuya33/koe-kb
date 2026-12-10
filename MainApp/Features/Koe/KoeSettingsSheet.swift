@@ -54,6 +54,7 @@ struct KoeSettingsSheet: View {
                 if place == "cloud" { cloudSection }
                 #endif
                 if usesDevice { aiSection }
+                if usesDevice { templateSection }
                 exportSection
                 standbySection
                 layoutSection
@@ -190,6 +191,23 @@ struct KoeSettingsSheet: View {
         .id(downloads.version)
     }
 
+    // MARK: テンプレートと追加の指示（ストア版はクラウドのプラン）
+
+    private var templateSection: some View {
+        Section {
+            if KoeTemplates.unlocked {
+                NavigationLink("テンプレートと追加の指示") { KoeTemplatesView() }
+                    .listRowBackground(KoeTheme.surface)
+            } else {
+                LabeledContent("テンプレートと追加の指示", value: "クラウドのプラン")
+                    .foregroundStyle(KoeTheme.textTertiary)
+                    .listRowBackground(KoeTheme.surface)
+            }
+        } footer: {
+            Text("議事録・箇条書き・要約・メールの形を、自分の使い方に合わせて変えられます。")
+        }
+    }
+
     // MARK: クラウド（ストア版。サブスク）
 
     #if KOE_STORE
@@ -231,7 +249,7 @@ struct KoeSettingsSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(p.displayName).foregroundStyle(KoeTheme.textPrimary)
                             Text(p.id == KoeSubscription.cloudID
-                                 ? (sub.adFree ? "高精度のクラウドで文字起こし・整形（広告なしプランから乗り換え）" : "高精度のクラウドで文字起こし・整形。広告も消えます")
+                                 ? (sub.adFree ? "高精度のクラウド・テンプレートと指示（広告なしプランから乗り換え）" : "高精度のクラウド・テンプレートと指示。広告も消えます")
                                  : "広告を消します（文字起こしは端末内のまま）")
                                 .font(.footnote).foregroundStyle(KoeTheme.textSecondary)
                         }

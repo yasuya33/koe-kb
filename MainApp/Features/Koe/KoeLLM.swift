@@ -17,12 +17,31 @@ enum KoeLLM {
         case local(KoeLocalModel, gpu: Bool)  // gpu: false なら CPU で（裏に回っても落ちない。遅い）
         case cloud  // 個人版のクラウド（KoeCloud）
 
-        /// 一度に渡す文字起こしの量。Apple の言語モデルは一度に読める量が約 4,000 トークンと少ない
+        /// 一度に渡す文字起こしの量。Apple の言語モデルは一度に読める量が約 4,000 トークンと少ない。
+        /// 端末内の AI は小さいので、短く区切るほど項目を落とさない
         var chunkChars: Int {
             switch self {
-            case .apple: 1500
-            case .local: 4000
+            case .apple: 1200
+            case .local: 1500
             case .cloud: 8000
+            }
+        }
+
+        /// 区切らずに 1 回で仕上げられる量（クラウドは中継の上限 20,000 字の内。1 時間の打合せがほぼ入る）
+        var oneShotChars: Int {
+            switch self {
+            case .apple: 1500
+            case .local: 3000
+            case .cloud: 17000
+            }
+        }
+
+        /// 仕上げで返せる長さ
+        var maxTokens: Int {
+            switch self {
+            case .apple: 1200
+            case .local: 1500
+            case .cloud: 4000
             }
         }
     }
@@ -93,6 +112,32 @@ enum KoeLLM {
         }
     }
 
+    /// 区切り 1 つ分の項目を抜き出す。Apple の言語モデルは決まった欄で答えさせ（形が崩れない）、ほかは行の頭の見出しで読む。
+    /// 使えない・失敗のときは nil
+    static func extract(_ engine: Engine, instructions: String, prompt: String, seconds: Double) async -> KoeNotes? {
+        guard case .apple = engine else {
+            let format = """
+
+                次の形の行だけを返します。1 行に 1 項目で、当てはまる行が無ければ書きません。
+                話題: （この部分の話題。15 字以内）
+                要点: （大事な事実・要望・条件・数値）
+                決定: （はっきり決まったこと）
+                やること: （これからすること。担当・期限が分かれば含める）
+                未定: （決まっていないこと・確認が要ること）
+                """
+            let r = await respond(engine, instructions: instructions + format, prompt: prompt, seconds: seconds, maxTokens: 900)
+            return r.map(KoeNotesFormat.parse)
+        }
+        return try? await KoeDevice.within(seconds) {
+            let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
+            guard model.isAvailable else { throw KoeError.noLocalModel }
+            let session = LanguageModelSession(model: model, instructions: instructions)
+            let x = try await session.respond(to: prompt, generating: KoeExtract.self,
+                                              options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 900)).content
+            return KoeNotes(topic: x.topic, points: x.points, decisions: x.decisions, todos: x.todos, open: x.open)
+        }
+    }
+
     /// 前後の空白と、混ざった「考え」（<think>…</think>）を除く。空なら nil
     private static func clean(_ s: String) -> String? {
         var t = s
@@ -100,4 +145,20 @@ enum KoeLLM {
         t = t.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? nil : t
     }
+}
+
+/// Apple の言語モデルに埋めさせる欄
+@available(iOS 26, *)
+@Generable
+struct KoeExtract {
+    @Guide(description: "この部分の話題。15 字以内")
+    var topic: String
+    @Guide(description: "大事な事実・要望・条件・数値。何がどうなのか分かる 1 文ずつ", .maximumCount(5))
+    var points: [String]
+    @Guide(description: "はっきり決まったこと。無ければ空", .maximumCount(3))
+    var decisions: [String]
+    @Guide(description: "これからすること（担当・期限が分かれば含める）。無ければ空", .maximumCount(3))
+    var todos: [String]
+    @Guide(description: "決まっていないこと・確認が要ること。無ければ空", .maximumCount(3))
+    var open: [String]
 }
