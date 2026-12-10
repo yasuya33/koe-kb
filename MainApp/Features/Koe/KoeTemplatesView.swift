@@ -53,7 +53,7 @@ struct KoeTemplatesView: View {
             } header: {
                 Text("テンプレート")
             } footer: {
-                Text("テンプレートは、出力の見出しと順番を決めるものです。左にすべらせると削除できます。端末内の AI は小さいので、指示や形を守らないことがあります。クラウドで整形するときは、指示とテンプレートも OpenAI に送ります。")
+                Text("テンプレートは、出力の見出しと順番を決めるものです。端末内の AI で長い話にするとき、追加の指示は主に概要と拾う内容に効きます。左にすべらせると削除できます。端末内の AI は小さいので、指示や形を守らないことがあります。クラウドで整形するときは、指示とテンプレートも OpenAI に送ります。")
             }
             .listRowBackground(KoeTheme.surface)
         }
@@ -61,7 +61,14 @@ struct KoeTemplatesView: View {
         .background(KoeTheme.background.ignoresSafeArea())
         .navigationTitle("テンプレートと指示")
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: templates) { _, v in KoeTemplates.all = v }
+        .onChange(of: templates) { _, v in
+            KoeTemplates.all = v
+            // 削除・種類の変更で外れた選択は「標準」に戻す
+            for (style, id) in selected where !v.contains(where: { $0.id == id && $0.style == style }) {
+                selected[style] = nil
+                KoeTemplates.select(nil, style: style)
+            }
+        }
     }
 }
 

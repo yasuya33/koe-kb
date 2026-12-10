@@ -23,11 +23,11 @@ enum KoeLLM {
             switch self {
             case .apple: 1200
             case .local: 1500
-            case .cloud: 8000
+            case .cloud: 5000
             }
         }
 
-        /// 区切らずに 1 回で仕上げられる量（クラウドは中継の上限 20,000 字の内。1 時間の打合せがほぼ入る）
+        /// 区切らずに 1 回で仕上げられる量（クラウドは中継の上限 20,000 字の内。超える話は項目を抜き出してから仕上げる）
         var oneShotChars: Int {
             switch self {
             case .apple: 1500
@@ -114,19 +114,23 @@ enum KoeLLM {
 
     /// 区切り 1 つ分の項目を抜き出す。Apple の言語モデルは決まった欄で答えさせ（形が崩れない）、ほかは行の頭の見出しで読む。
     /// 使えない・失敗のときは nil
-    static func extract(_ engine: Engine, instructions: String, prompt: String, seconds: Double) async -> KoeNotes? {
+    static func extract(_ engine: Engine, instructions: String, prompt: String, seconds: Double) async -> [KoeNotes]? {
         guard case .apple = engine else {
             let format = """
 
-                次の形の行だけを返します。1 行に 1 項目で、当てはまる行が無ければ書きません。
-                話題: （この部分の話題。15 字以内）
-                要点: （大事な事実・要望・条件・数値）
-                決定: （はっきり決まったこと）
-                やること: （これからすること。担当・期限が分かれば含める）
-                未定: （決まっていないこと・確認が要ること）
+                次の形で返します。見出しは「話題:」「要点:」「決定:」「やること:」「未定:」の 5 つです。1 行に 1 項目を書きます。
+                この部分で話された大事なことを、「要点:」の行として 3〜8 行書きます（長い部分はもっと多くても構いません）。
+                「決定:」「やること:」「未定:」は、当てはまることがあるときだけ書きます。話題が変わったら「話題:」の行から書き直します。
+                話題: （話題。15 字以内）
+                要点: （1 つ目の大事なこと）
+                要点: （2 つ目の大事なこと）
+                要点: （3 つ目の大事なこと）
+                要点: （4 つ目の大事なこと）
                 """
-            let r = await respond(engine, instructions: instructions + format, prompt: prompt, seconds: seconds, maxTokens: 900)
-            return r.map(KoeNotesFormat.parse)
+            let r = await respond(engine, instructions: instructions + format, prompt: prompt, seconds: seconds,
+                                  maxTokens: engine == .cloud ? 3000 : 900)
+            let notes = r.map(KoeNotesFormat.parse) ?? []
+            return notes.isEmpty ? nil : notes
         }
         return try? await KoeDevice.within(seconds) {
             let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
@@ -134,7 +138,7 @@ enum KoeLLM {
             let session = LanguageModelSession(model: model, instructions: instructions)
             let x = try await session.respond(to: prompt, generating: KoeExtract.self,
                                               options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 900)).content
-            return KoeNotes(topic: x.topic, points: x.points, decisions: x.decisions, todos: x.todos, open: x.open)
+            return [KoeNotes(topic: x.topic, points: x.points, decisions: x.decisions, todos: x.todos, open: x.open)]
         }
     }
 

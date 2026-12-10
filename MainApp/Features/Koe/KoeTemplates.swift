@@ -30,14 +30,15 @@ enum KoeTemplates {
 
     /// 最初から入っている見本
     private static let samples = [
-        KoeTemplate(style: "minutes", name: "お客様との打ち合わせ", body: """
+        // ID は固定（起動のたびに変わると、選んだ見本が外れる）
+        KoeTemplate(id: UUID(uuidString: "6B0E3A10-0000-4000-8000-000000000001")!, style: "minutes", name: "お客様との打ち合わせ", body: """
             ■ 打ち合わせの目的
             ■ お客様の要望
             ■ 当社の回答・提案
             ■ 決まったこと
             ■ 次回までの宿題（担当・期限）
             """),
-        KoeTemplate(style: "email", name: "打ち合わせのお礼", body: """
+        KoeTemplate(id: UUID(uuidString: "6B0E3A10-0000-4000-8000-000000000002")!, style: "email", name: "打ち合わせのお礼", body: """
             件名: 打ち合わせのお礼
             〇〇様
             お礼のあいさつ

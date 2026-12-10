@@ -18,6 +18,11 @@ struct KoeNotes: Sendable, Equatable {
     var isEmpty: Bool { points.isEmpty && decisions.isEmpty && todos.isEmpty && open.isEmpty }
 }
 
+/// これまでに出た項目（同じことを繰り返さないため）
+struct KoeSeen: Sendable {
+    var items: [(kind: Int, grams: Set<String>, code: String)] = []
+}
+
 enum KoeNotesFormat {
     /// 文の区切り（。？！と改行）で size 字以内に分ける。つなげると元の文に戻る
     static func split(_ text: String, size: Int) -> [String] {
@@ -43,17 +48,14 @@ enum KoeNotesFormat {
         return parts
     }
 
-    /// 「話題: …」「要点: …」「決定: …」「やること: …」「未定: …」の行を読む（Qwen・クラウドの返事）
-    static func parse(_ text: String) -> KoeNotes {
+    /// 「話題: …」「要点: …」「決定: …」「やること: …」「未定: …」の行を読む（Qwen・クラウドの返事）。
+    /// 「話題」の行ごとに分ける。見出しだけの行の下の箇条書きも読む。1 行も読めなければ空
+    static func parse(_ text: String) -> [KoeNotes] {
+        var all: [KoeNotes] = []
         var n = KoeNotes()
-        for line in text.split(whereSeparator: \.isNewline) {
-            let s = line.drop { " 　・-*#".contains($0) }
-            guard let colon = s.firstIndex(where: { $0 == ":" || $0 == "：" }) else { continue }
-            let label = s[..<colon].trimmingCharacters(in: .whitespaces)
-            let value = String(s[s.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-            if value.isEmpty { continue }
+        var heading = ""
+        func add(_ label: String, _ value: String) {
             switch label {
-            case "話題": n.topic = value
             case "要点": n.points.append(value)
             case "決定": n.decisions.append(value)
             case "やること": n.todos.append(value)
@@ -61,33 +63,56 @@ enum KoeNotesFormat {
             default: break
             }
         }
-        return n
+        for line in text.split(whereSeparator: \.isNewline) {
+            let s = String(line.replacingOccurrences(of: "*", with: "").drop { " 　・-#".contains($0) })
+            if let colon = s.firstIndex(where: { $0 == ":" || $0 == "：" }),
+               case let label = s[..<colon].trimmingCharacters(in: .whitespaces),
+               ["話題", "要点", "決定", "やること", "未定"].contains(label) {
+                let value = String(s[s.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                heading = label
+                if label == "話題" {
+                    if !n.isEmpty { all.append(n); n = KoeNotes() }
+                    n.topic = value
+                } else if !value.isEmpty {
+                    add(label, value)
+                }
+            } else if !s.isEmpty {
+                add(heading, s.trimmingCharacters(in: .whitespaces))
+            }
+        }
+        if !n.isEmpty { all.append(n) }
+        return all
     }
 
-    /// 元の文に無いこと・話し言葉の切れ端・単語だけの項目を落とし、前に出た項目と似たものを省く
-    static func clean(_ notes: KoeNotes, source: String, seen: inout [Set<String>]) -> KoeNotes {
+    /// 元の文に無いこと・話し言葉の切れ端・単語だけの項目を落とし、前に出た項目とほぼ同じものを省く。
+    /// 数字や英字が違うもの（日付・金額・A社と B社）は別の項目。要点は決定などと重なれば省くが、決定は要点に消されない
+    static func clean(_ notes: KoeNotes, source: String, seen: inout KoeSeen) -> KoeNotes {
         let src = bigrams(source)
-        func keep(_ items: [String]) -> [String] {
+        func keep(_ items: [String], _ kind: Int, minLength: Int, minSource: Double) -> [String] {
             items.compactMap { raw in
                 var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 while let f = s.first, "・-*".contains(f) { s.removeFirst() }
                 while s.hasSuffix("。") { s.removeLast() }
                 let g = bigrams(s)
-                guard s.count >= 8, !g.isEmpty,
+                let code = s.filter { $0.isNumber || ($0.isASCII && $0.isLetter) }
+                guard s.count >= minLength, !g.isEmpty, !["なし", "特になし", "特に無し", "ありません"].contains(s),
                       !["んですけど", "ますけど", "ですけど", "なんで、"].contains(where: s.contains),
                       !["そんで", "それで", "えっと", "あの、"].contains(where: s.hasPrefix),
-                      Double(g.intersection(src).count) / Double(g.count) >= 0.35,  // 作り話・指示の写しを落とす
-                      !seen.contains(where: { Double(g.intersection($0).count) / Double(g.union($0).count) > 0.55 })
+                      Double(g.intersection(src).count) / Double(g.count) >= minSource,  // 作り話・指示の写しを落とす
+                      !seen.items.contains(where: { e in
+                          (kind == 0 || e.kind == kind) && e.code == code
+                              && Double(g.intersection(e.grams).count) / Double(g.union(e.grams).count) > 0.7
+                      })
                 else { return nil }
-                seen.append(g)
+                seen.items.append((kind, g, code))
                 return s
             }
         }
         var out = notes
-        out.decisions = keep(notes.decisions)  // 決定・やることを先に見る（要点と同じ文なら、そちらに残す）
-        out.todos = keep(notes.todos)
-        out.open = keep(notes.open)
-        out.points = keep(notes.points)
+        out.decisions = keep(notes.decisions, 1, minLength: 4, minSource: 0.25)  // 決定・やることを先に見る
+        out.todos = keep(notes.todos, 2, minLength: 4, minSource: 0.25)
+        out.open = keep(notes.open, 3, minLength: 4, minSource: 0.25)
+        out.points = keep(notes.points, 0, minLength: 8, minSource: 0.35)
         out.topic = notes.topic.trimmingCharacters(in: .whitespacesAndNewlines)
         if out.topic.count > 30 || bigrams(out.topic).intersection(src).isEmpty { out.topic = "" }
         return out
