@@ -129,8 +129,9 @@ enum KoeLLM {
                 """
             let r = await respond(engine, instructions: instructions + format, prompt: prompt, seconds: seconds,
                                   maxTokens: engine == .cloud ? 3000 : 900)
-            let notes = r.map(KoeNotesFormat.parse) ?? []
-            return notes.isEmpty ? nil : notes
+            // 見出しが 1 つも無い返事は失敗。「話題」だけ（雑談の区切り）は、項目なしの成功
+            guard let r, ["話題", "要点", "決定", "やること", "未定"].contains(where: r.contains) else { return nil }
+            return KoeNotesFormat.parse(r)
         }
         return try? await KoeDevice.within(seconds) {
             let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)

@@ -46,6 +46,8 @@ final class KoeMinutes {
                     ・…
                     ■ やること
                     ・…（担当・期限が分かれば書く）
+                    ■ 未決・確認すること
+                    ・…
                     当てはまるものが無い項目は「なし」と書きます。
                     """
             case .bullets:
@@ -214,14 +216,15 @@ final class KoeMinutes {
     private func assemble(_ found: [KoeNotes], allowLocal: Bool) async -> String {
         // クラウドは AI に書かせる（指示や形を守れる）。端末内は、テンプレートか指示のあるメールだけ
         var note = ""
-        if engine == .cloud || template != nil || (style == .email && !extra.isEmpty) {
+        let direct = template != nil || (style == .email && !extra.isEmpty)
+        if engine == .cloud || direct {
             var all = ""
             var cut = false  // 材料に入りきらなかった項目がある
             if let text = await write(instructions, allowLocal: allowLocal, prompt: { engine in
                 all = KoeNotesFormat.material(found, limit: engine.oneShotChars)
                 cut = all.split(separator: "\n").count < found.reduce(0) { $0 + $1.points.count + $1.decisions.count + $1.todos.count + $1.open.count }
                 return "打ち合わせから抜き出した項目:\n" + all
-            }) {
+            }), direct || engine == .cloud {  // クラウドが失敗して端末内に下がった返事は使わず、下の組み立てにする
                 // 端末内は一度に読める量が少ないので、入りきらないときは全部の項目を後ろに付ける
                 return cut ? text + "\n\n■ 抜き出した項目（すべて）\n\n" + KoeNotesFormat.bullets(found) : text
             }
