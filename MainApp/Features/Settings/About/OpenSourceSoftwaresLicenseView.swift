@@ -125,6 +125,48 @@ struct OpenSourceSoftwaresLicenseView: View {
     THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     """
 
+    private let license_unicode = """
+    UNICODE LICENSE V3
+
+    COPYRIGHT AND PERMISSION NOTICE
+
+    Copyright © 1991-2026 Unicode, Inc.
+
+    NOTICE TO USER: Carefully read the following legal agreement. BY
+    DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+    SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+    TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+    DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of data files and any associated documentation (the "Data Files") or
+    software and any associated documentation (the "Software") to deal in the
+    Data Files or Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, and/or sell
+    copies of the Data Files or Software, and to permit persons to whom the
+    Data Files or Software are furnished to do so, provided that either (a)
+    this copyright and permission notice appear with all copies of the Data
+    Files or Software, or (b) this copyright and permission notice appear in
+    associated Documentation.
+
+    THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+    KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+    THIRD PARTY RIGHTS.
+
+    IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+    BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+    OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+    WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+    ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+    FILES OR SOFTWARE.
+
+    Except as contained in this notice, the name of a copyright holder shall
+    not be used in advertising or otherwise to promote the sale, use or other
+    dealings in these Data Files or Software without prior written
+    authorization of the copyright holder.
+    """
+
     private let license_apache2 = """
                                      Apache License
                                Version 2.0, January 2004
@@ -308,6 +350,7 @@ struct OpenSourceSoftwaresLicenseView: View {
 
     // KoeStyle: アプリに同梱（Qwen3 は追加ダウンロード）しているもの。依存を足したら、ここにも足す
     private var bundled: [LicenseItem] {[
+        .init(name: "Unicode / CLDR", note: "絵文字の辞書データは Unicode の絵文字データと CLDR から作られています。", text: license_unicode),
         .init(name: "AzooKeyKanaKanjiConverter", note: "かな漢字変換エンジンとして使用しています。", links: [
             ("AzooKeyKanaKanjiConverter", "https://github.com/azooKey/AzooKeyKanaKanjiConverter/blob/main/LICENSE"),
         ], text: "MIT License\n\nCopyright (c) 2023 Miwa / Ensan\n\n\(license_mit)"),
@@ -353,7 +396,7 @@ struct OpenSourceSoftwaresLicenseView: View {
             ("SwiftyMarisa", "https://github.com/ensan-hcl/SwiftyMarisa"),
             ("marisa-trie", "https://github.com/s-yata/marisa-trie"),
         ], text: "Copyright (c) 2016, Vladimir Solomenchuk\nCopyright (c) 2010-2025, Susumu Yata\nAll rights reserved.\n\n\(license_bsd2)"),
-        .init(name: "Google Mobile Ads SDK", note: "広告の表示に使用しています（Google User Messaging Platform を含む）。Copyright Google LLC。利用条件は Google の規約に従います。", links: [
+        .init(name: "Google Mobile Ads SDK", note: "ストア版の広告の表示に使用しています（Google User Messaging Platform を含む）。Copyright Google LLC。利用条件は Google の規約に従います。", links: [
             ("Google AdMob Terms", "https://developers.google.com/admob/terms"),
             ("swift-package-manager-google-mobile-ads", "https://github.com/googleads/swift-package-manager-google-mobile-ads"),
         ]),
@@ -473,7 +516,9 @@ struct OpenSourceSoftwaresLicenseView: View {
             }
             Section {
                 Text(verbatim: "Apache License 2.0").font(.title).padding()
-                Text(verbatim: license_apache2)
+                ForEach(Array(license_apache2.components(separatedBy: "\n\n").enumerated()), id: \.offset) { paragraph in
+                    Text(verbatim: paragraph.element)
+                }
             }
             #if !KOE_STORE  // KoeStyle: ストア版は azooKey のロゴとお礼を出さない（声の設定シートからこの画面に来られるため）
             Section {
