@@ -1,37 +1,38 @@
 {
   "fill": {
-    "linear-gradient": [
-      "extended-srgb:0.20000,0.69804,1.00000,1.00000",
-      "extended-srgb:0.40000,0.30196,0.94902,1.00000"
-    ]
+    "solid": "extended-srgb:0.95686,0.94510,0.91765,1.00000"
   },
   "groups": [
     {
       "layers": [
         {
           "blend-mode": "normal",
-          "fill-specializations": [
-            {
-              "appearance": "dark",
-              "value": "automatic"
-            }
-          ],
-          "glass": true,
+          "glass": false,
           "hidden": false,
-          "image-name-specializations": [
-            {
-              "value": "koestyle-glyph.png"
-            }
-          ],
-          "name": "koestyle"
+          "image-name": "koestyle-ink.svg",
+          "name": "ink"
+        },
+        {
+          "blend-mode": "normal",
+          "glass": false,
+          "hidden": false,
+          "image-name": "koestyle-voice.svg",
+          "name": "voice"
+        },
+        {
+          "blend-mode": "normal",
+          "glass": false,
+          "hidden": false,
+          "image-name": "paper-grain.png",
+          "name": "paper-grain"
         }
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.5
+        "opacity": 0.3
       },
       "translucency": {
-        "enabled": true,
+        "enabled": false,
         "value": 0.5
       }
     }

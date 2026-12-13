@@ -21,12 +21,24 @@ struct KoeHomeView: View {
     var openHistory: () -> Void = {}
     @State private var copied = false
     @State private var expanded = false
+    // 1.1: キーボードを追加するまでの設定カードとガイド、プランの画面
+    @ObservedObject private var setup = KoeKeyboardSetup.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showGuide = false
+    #if KOE_STORE
+    @State private var showPlans = false
+    #endif
 
     var body: some View {
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 0) {
                     header
+                    if !setup.keyboardAdded {
+                        KoeSetupCard(done: setup.doneCount(triedVoice: !history.items.isEmpty)) { showGuide = true }
+                            .padding(.top, 16)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                     modeChips.padding(.top, 18)
                     // ボタンの上は固定の余白: 結果カードが出ても、押す位置が動かない
                     Color.clear.frame(height: max(16, geo.size.height * 0.06))
@@ -43,6 +55,9 @@ struct KoeHomeView: View {
                         } else if let latest = history.items.first {
                             latestCard(latest)
                         }
+                        #if KOE_STORE
+                        KoePlansEntry { showPlans = true }
+                        #endif
                     }
                 }
                 .padding(.horizontal, 20)
@@ -71,6 +86,17 @@ struct KoeHomeView: View {
         }) {
             KoeSettingsSheet()
                 .environmentObject(keyboardConfiguration)
+        }
+        .sheet(isPresented: $showGuide) {
+            KoeKeyboardGuideSheet(triedVoice: !history.items.isEmpty)
+        }
+        #if KOE_STORE
+        .sheet(isPresented: $showPlans) { KoePlansView() }
+        #endif
+        .animation(.spring(duration: 0.45), value: setup.keyboardAdded)
+        // 設定アプリでキーボードを追加して戻ってきたら、カードを消す
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { setup.refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .koeModeChanged)) { _ in mode = KoeSettings.mode }
         .task {

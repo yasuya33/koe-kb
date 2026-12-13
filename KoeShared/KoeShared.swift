@@ -38,6 +38,7 @@ enum KoeKeys {
     static let keyboardModeReq = "koe.keyboardModeReq"   // キーボード → 本体: 選んだモードの ID
     static let keyboardModeReqAt = "koe.keyboardModeReqAt"
     static let level = "koe.level"                       // 本体 → キーボード: 録音中の声の大きさ（0〜7）
+    static let keyboardFullAccess = "koe.keyboardFullAccess"  // キーボード → 本体: フルアクセスありで開かれたことがある（ホームのキーボード設定ガイドが読む）
     static let handoffResult = "koe/result"              // 本体 → キーボード: キーボードから録った最後の結果（JSON）
     static let handoffShared = "koe/shared"              // 本体 → キーボード: 履歴・モード一覧・いまのモード（JSON）
 
