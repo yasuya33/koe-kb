@@ -64,7 +64,7 @@ enum KoeLLM {
     /// iOS では裏に回ったアプリは GPU を使えず、MLX が落ちうるので。
     /// ただし Apple Intelligence が無い機種では高性能モデルしか無いので、区切りでも裏でも使う（裏では CPU で。respond を参照）
     @MainActor static func pick(allowLocal: Bool, cloud: Bool = true) -> Engine {
-        if cloud, KoeSettings.usesCloud { return .cloud }
+        if cloud, KoeSettings.usesCloudAI { return .cloud }
         guard let m = KoeSettings.localModel, KoeModelStore.isDownloaded(m) else { return .apple }
         let active = UIApplication.shared.applicationState == .active
         // GPU は、許すとき（止めた後・履歴から）で画面を開いているときだけ。録音中の区切りは、途中で画面がロックしても落ちないよう CPU で

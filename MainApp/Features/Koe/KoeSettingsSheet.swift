@@ -42,6 +42,8 @@ struct KoeSettingsSheet: View {
     @State private var buying = false
     @State private var showManage = false
     @State private var askConsent = false
+    @State private var cloudAI = KoeSettings.cloudAI && KoeSettings.cloudConsent  // 整形・要約をクラウドで
+    @State private var askAIConsent = false
     #endif
 
     var body: some View {
@@ -151,7 +153,8 @@ struct KoeSettingsSheet: View {
     /// 「文字起こしと整え方」の行に出す今の状態
     private var transcribeSummary: String {
         #if KOE_STORE
-        let base = KoeSettings.usesCloud ? "クラウドで" : "この iPhone で"
+        var base = KoeSettings.usesCloud ? "クラウドで" : "この iPhone で"
+        if KoeSettings.usesCloudAI, !KoeSettings.usesCloud { base += "・整形はクラウド" }
         #else
         let base = place == "cloud" ? "クラウドで" : usesDevice ? "この iPhone で" : "自宅 PC で"
         #endif
@@ -205,7 +208,12 @@ struct KoeSettingsSheet: View {
 
     private var planDetail: String {
         if sub.active {
-            return cloudOn ? "クラウドで文字にしています。広告は出ません。" : "いまはこの iPhone の中で文字にしています。広告は出ません。"
+            switch (cloudOn, cloudAI && KoeCloud.configured) {
+            case (true, true): return "文字起こしも整形・要約もクラウドで行います。広告は出ません。"
+            case (false, true): return "文字起こしはこの iPhone の中、整形・要約はクラウドで行います。広告は出ません。"
+            case (true, false): return "文字起こしはクラウド、整形・要約はこの iPhone の中で行います。広告は出ません。"
+            case (false, false): return "いまはこの iPhone の中で文字にしています。広告は出ません。"
+            }
         }
         if sub.adFree { return "この iPhone の中で文字にしています。広告は出ません。" }
         return KoeAds.enabled ? "この iPhone の中で文字にしています。広告が出ます。" : "この iPhone の中で文字にしています。"
@@ -273,7 +281,27 @@ struct KoeSettingsSheet: View {
 
     private var aiSection: some View {
         Section {
-            Picker("AI", selection: $localModel) {
+            #if KOE_STORE
+            // クラウドのプランでは、整形・要約は標準でクラウド。端末内の AI にも戻せる
+            if sub.active, KoeCloud.configured {
+                Picker("整形・要約", selection: Binding(
+                    get: { cloudAI },
+                    set: { v in
+                        if v, !KoeSettings.cloudConsent { askAIConsent = true; return }  // 送る前に同意を取る
+                        cloudAI = v
+                        KoeSettings.cloudAI = v
+                    })) {
+                    Text("クラウド（高精度）").tag(true)
+                    Text("この iPhone の中").tag(false)
+                }
+                .listRowBackground(KoeTheme.surface)
+            } else if KoeCloud.configured {
+                LabeledContent("クラウドで（高精度）", value: "クラウドのプラン")
+                    .foregroundStyle(KoeTheme.textTertiary)
+                    .listRowBackground(KoeTheme.surface)
+            }
+            #endif
+            Picker("端末内の AI", selection: $localModel) {
                 Text(appleReason == nil ? "Apple Intelligence（標準）" : "なし（原文のまま）").tag(KoeLocalModel?.none)
                 ForEach(KoeLocalModel.allCases.filter { $0.fits || $0 == localModel }) { m in
                     Text(m.name).tag(Optional(m))
@@ -315,15 +343,27 @@ struct KoeSettingsSheet: View {
                 }
             }
         } header: {
-            Text("整形・要約の AI（端末内）")
+            Text("整形・要約の AI")
         } footer: {
-            Text(KoeSettings.usesCloud
-                 ? "クラウドで整形・要約できないとき（つながらない・月の上限）に、代わりにこの端末内の AI を使います。端末内の AI は文章を外に出しません。"
+            Text(KoeSettings.usesCloudAI
+                 ? "「おまかせ」の整形や、箇条書き・要約・議事録・メールを、クラウド（OpenAI）で行います。クラウドを使えないとき（つながらない・たくさん使われた月）は、代わりに端末内の AI を使います。端末内の AI は文章を外に出しません。"
                  : appleReason == nil
                  ? "「おまかせ」の整形や、箇条書き・要約・議事録・メールに使います。標準は Apple Intelligence です。Qwen3 は追加でダウンロードする高性能モデルで、KoeStyle の画面を開いているときだけ使います（ほかのときは Apple Intelligence）。どれも文章は端末の外に出しません。"
                  : "「おまかせ」の整形や、箇条書き・要約・議事録・メールに使います。Apple Intelligence が無い iPhone でも、Qwen3 をダウンロードすれば使えます。KoeStyle を開いていないとき（キーボードから録音したときなど）は、遅くなりますが CPU で動かします。文章は端末の外に出しません。")
         }
         .id(downloads.version)
+        #if KOE_STORE
+        .alert("文章を OpenAI に送ります", isPresented: $askAIConsent) {
+            Button("同意して使う") {
+                KoeSettings.cloudConsent = true
+                KoeSettings.cloudAI = true
+                cloudAI = true
+            }
+            Button("使わない", role: .cancel) {}
+        } message: {
+            Text("クラウドで整形・要約するときは、文字起こしした文章（テンプレートと追加の指示も）を KoeStyle の中継を通して OpenAI（米国）に送ります。中継には残しません。OpenAI は API で受け取った内容を、既定では学習に使いません（不正利用の監視のため最長 30 日保存することがあります）。いつでも設定で「この iPhone の中」に戻せます。")
+        }
+        #endif
     }
 
     // MARK: テンプレートと追加の指示（ストア版はクラウドのプラン）
@@ -443,6 +483,8 @@ struct KoeSettingsSheet: View {
             Button("同意して使う") {
                 cloudOn = true
                 KoeSettings.cloudOn = true
+                KoeSettings.cloudConsent = true
+                cloudAI = KoeSettings.cloudAI
             }
             Button("使わない", role: .cancel) {}
         } message: {

@@ -43,16 +43,33 @@ enum KoeSettings {
     /// この iPhone の流れ（端末内の文字起こしと整形）を使うか（false なら自宅 PC）。クラウドもこの流れの中で文字起こしと整形だけをクラウドに頼む
     static var usesDevice: Bool { deviceAvailable && place != "pc" }
     #if KOE_STORE
-    /// クラウドで文字起こし・整形するか（ストア版: サブスクが有効で、設定でオフにしていないとき）
-    static var usesCloud: Bool { usesDevice && cloudOn && KoeCloud.configured && KoeSubscription.cachedActive }
-    /// クラウドを使うか。OpenAI に送ることに同意して、オンにしたときだけ true（App Store の 5.1.2(i): 外部の AI に送る前に同意を取る）
+    /// クラウドで文字起こしするか（ストア版: サブスクが有効で、設定でオフにしていないとき）
+    static var usesCloud: Bool { usesDevice && cloudOn && cloudReady }
+    /// クラウドで文字起こしするか。OpenAI に送ることに同意して、オンにしたときだけ true（App Store の 5.1.2(i): 外部の AI に送る前に同意を取る）
     static var cloudOn: Bool {
         get { KoeKeys.defaults.bool(forKey: "koe.cloudOn") }
         set { KoeKeys.defaults.set(newValue, forKey: "koe.cloudOn") }
     }
+    /// クラウドのプランを使える（中継があり、サブスクが有効）
+    static var cloudReady: Bool { KoeCloud.configured && KoeSubscription.cachedActive }
+    /// 整形・要約（おまかせ・箇条書き・要約・議事録・メール）をクラウドでするか。文字起こしとは別に選べる。
+    /// クラウドのプランでは標準でクラウド（OpenAI に送ることに同意したあと）。設定で「この iPhone の中」に戻せる
+    static var usesCloudAI: Bool { usesDevice && cloudReady && cloudConsent && cloudAI }
+    /// 整形・要約にクラウドを選んでいるか（選んでいなければ true = プランの標準）
+    static var cloudAI: Bool {
+        get { KoeKeys.defaults.object(forKey: "koe.cloudAI") as? Bool ?? true }
+        set { KoeKeys.defaults.set(newValue, forKey: "koe.cloudAI") }
+    }
+    /// OpenAI に送ることに同意したか。前にクラウドの文字起こしをオンにした人は同意済み
+    static var cloudConsent: Bool {
+        get { KoeKeys.defaults.bool(forKey: "koe.cloudConsent") || cloudOn }
+        set { KoeKeys.defaults.set(newValue, forKey: "koe.cloudConsent") }
+    }
     #else
     /// クラウドで文字起こし・整形するか（個人版。接続先を設定してあるときだけ）
     static var usesCloud: Bool { usesDevice && place == "cloud" && KoeCloud.configured }
+    /// 整形・要約をクラウドでするか（個人版は文字起こしと同じ）
+    static var usesCloudAI: Bool { usesCloud }
     #endif
     /// 見た目: system（端末に合わせる）/ light / dark
     static var appearance: String {
