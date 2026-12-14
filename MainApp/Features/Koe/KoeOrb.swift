@@ -1,6 +1,6 @@
 //
 //  KoeOrb.swift
-//  koe: 「声」タブの中央の録音ボタン。1.1 は「墨の丸」: アイコンと同じ手書きの丸に、手書きの声の線。
+//  koe: 「声」タブの中央の録音ボタン。1.1 は「墨の丸」: 真円の墨の丸に、手書きの声の線。
 //  待機は墨の丸（ダークは紙の色）に水色の声の線、録音中は朱の丸に止めるの四角（縁が声の大きさで揺れる）、
 //  処理中は藍の丸の上で声の線が書かれていく
 //
@@ -34,13 +34,13 @@ struct KoeOrb: View {
                 ZStack {
                     // 録音中: 丸の外の縁が声の大きさで広がる
                     if recording {
-                        KoeInkBlob()
+                        Circle()
                             .stroke(KoeTheme.recording.opacity(0.35 + 0.3 * Double(lv)), lineWidth: 3)
                             .frame(width: 214, height: 214)
                             .scaleEffect(1 + 0.10 * lv)
                             .transition(.opacity)
                     }
-                    KoeInkBlob()
+                    Circle()
                         .fill(fill)
                         .frame(width: 196, height: 196)
                         .shadow(color: KoeTheme.textPrimary.opacity(0.14), radius: 14, y: 6)
@@ -84,22 +84,7 @@ struct KoeOrb: View {
     }
 }
 
-/// アイコンと同じ、少しゆがんだ手書きの丸（モックの 120 四方の絵のうち、(7,6)〜(113,112) を枠いっぱいに伸ばす）
-struct KoeInkBlob: Shape {
-    func path(in rect: CGRect) -> Path {
-        let p = KoeInkPoint(rect)
-        var path = Path()
-        path.move(to: p(60, 7))
-        path.addCurve(to: p(113, 61), control1: p(89, 6), control2: p(114, 31))
-        path.addCurve(to: p(58, 113), control1: p(112, 91), control2: p(88, 114))
-        path.addCurve(to: p(7, 58), control1: p(29, 112), control2: p(6, 88))
-        path.addCurve(to: p(61, 9), control1: p(8, 30), control2: p(33, 8))
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// 丸の上の手書きの声の線（丸と同じ座標で描く）
+/// 丸の上の手書きの声の線（モックの 120 四方の座標で描く）
 struct KoeVoiceLine: Shape {
     func path(in rect: CGRect) -> Path {
         let p = KoeInkPoint(rect)
@@ -112,14 +97,14 @@ struct KoeVoiceLine: Shape {
     }
 }
 
-/// モックの 120 四方の座標を枠の中の点に直す
+/// モックの 120 四方の座標を枠の中の点に直す（声の線が丸のまん中に来るよう、横は 1.5 ずらす）
 private struct KoeInkPoint {
     let rect: CGRect
 
     init(_ rect: CGRect) { self.rect = rect }
 
     func callAsFunction(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-        CGPoint(x: rect.minX + (x - 7) * rect.width / 106, y: rect.minY + (y - 6) * rect.height / 108)
+        CGPoint(x: rect.minX + (x - 8.5) * rect.width / 106, y: rect.minY + (y - 6) * rect.height / 108)
     }
 }
 
