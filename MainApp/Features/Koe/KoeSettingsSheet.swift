@@ -1,7 +1,7 @@
 //
 //  KoeSettingsSheet.swift
 //  koe: 右上のボタンから開く設定。1.1: 先頭に今のプラン（ストア版）、その下にまとまりごとの 6 行
-//  （文字起こしと整え方 / 保存と待機 / キーボード / 見た目 / 使い方 / 困ったとき）。各行は今の状態を 1 行で見せ、細かい項目と説明は行の先のページに置く。
+//  （文字起こしと整え方 / 保存と待機 / キーボード / 見た目 / 使い方 / ヘルプとフィードバック）。各行は今の状態を 1 行で見せ、細かい項目と説明は行の先のページに置く。
 //  ストア版は自宅 PC の項目を一切出さない（#if KOE_STORE）
 //
 
@@ -35,6 +35,9 @@ struct KoeSettingsSheet: View {
     @State private var exportPending = KoeExport.pendingCount
     @State private var pickFolder = false
     @State private var exportNote = ""
+    @State private var feedback: KoeSupport.Kind?
+    @State private var confirmHelpReset = false
+    @State private var helpNote = ""
     #if KOE_STORE
     @ObservedObject private var sub = KoeSubscription.shared
     @State private var cloudOn = KoeSettings.cloudOn
@@ -44,6 +47,8 @@ struct KoeSettingsSheet: View {
     @State private var askConsent = false
     @State private var cloudAI = KoeSettings.cloudAI && KoeSettings.cloudConsent  // 整形・要約をクラウドで
     @State private var askAIConsent = false
+    @State private var showManageHelp = false
+    @State private var restoreNote = ""
     #endif
 
     var body: some View {
@@ -58,7 +63,7 @@ struct KoeSettingsSheet: View {
                     row("キーボード", symbol: "keyboard", detail: "入力方法・ライブ変換・フリック") { keyboardPage }
                     row("見た目", symbol: "circle.lefthalf.filled", detail: appearanceName) { appearancePage }
                     row("使い方", symbol: "questionmark.circle", detail: "キーボード・議事録・背面タップ") { guidePage }
-                    row("困ったとき", symbol: "wrench.and.screwdriver", detail: "動作ログ・リセット・ライセンス") { troublePage }
+                    row("ヘルプとフィードバック", symbol: "lifepreserver", detail: "よくある質問・お問い合わせ・リセット") { troublePage }
                 }
             }
             .scrollContentBackground(.hidden)
@@ -143,11 +148,30 @@ struct KoeSettingsSheet: View {
         page("使い方") { guideSection }
     }
 
+    /// 1.1: よくある質問 → お問い合わせ → このアプリについて。動作ログとリセットはその先のページへ
     private var troublePage: some View {
-        page("困ったとき") {
-            diagnosticsSection
+        page("ヘルプとフィードバック") {
+            faqSection
+            contactSection
+            aboutSection
             licenseSection
+            Section {
+                NavigationLink {
+                    page("動作ログとリセット") { diagnosticsSection }
+                } label: {
+                    Label("動作ログとリセット", systemImage: "wrench.and.screwdriver")
+                }
+                .listRowBackground(KoeTheme.surface)
+            } footer: {
+                Text("お問い合わせのときに動作ログを頼まれたら、ここからコピーできます。")
+            }
         }
+        .sheet(item: $feedback) { kind in
+            KoeFeedbackSheet(kind: kind, logs: rec.logs)
+        }
+        #if KOE_STORE
+        .manageSubscriptionsSheet(isPresented: $showManageHelp)
+        #endif
     }
 
     /// 「文字起こしと整え方」の行に出す今の状態
@@ -832,16 +856,170 @@ struct KoeSettingsSheet: View {
             .tint(KoeTheme.textSecondary)
             .listRowBackground(KoeTheme.surface)
             #if KOE_STORE
-            // ビルドに入った中継・広告の値（空ならリリースの Variables が入っていない）
+            // ビルドに入った中継・広告の値（空ならリリースの Variables が入っていない）。TestFlight と Xcode のビルドだけ
+            if KoeSupport.isTestBuild {
             LabeledContent("中継", value: (Bundle.main.object(forInfoDictionaryKey: "KoeCloudHost") as? String).map { $0.isEmpty ? "（空）" : $0 } ?? "（なし）")
                 .font(.footnote).listRowBackground(KoeTheme.surface)
             LabeledContent("広告枠", value: (Bundle.main.object(forInfoDictionaryKey: "KoeAdUnitID") as? String).map { $0.isEmpty ? "（空）" : $0 } ?? "（なし）")
                 .font(.footnote).listRowBackground(KoeTheme.surface)
+            }
             #endif
         } header: {
             Text("診断")
         } footer: {
-            Text("うまく動かないときは、動作ログをコピーして送ってください（話した内容は含みません）。")
+            Text("動作ログは操作の記録で、話した内容や文字にした文章は含みません。強制リセットは、録音中の音声を消して、録音・待機・表示をはじめの状態に戻します。")
+        }
+    }
+
+    // MARK: ヘルプとフィードバック（1.1）
+
+    /// よくある質問の 1 行。開くと答えと、必要ならその場で試せるボタン
+    private func faq<Extra: View>(_ question: String, _ answer: String, @ViewBuilder extra: () -> Extra) -> some View {
+        DisclosureGroup {
+            Text(answer)
+                .font(.footnote)
+                .foregroundStyle(KoeTheme.textSecondary)
+                .padding(.vertical, 2)
+                .listRowBackground(KoeTheme.surface)
+            extra()
+        } label: {
+            Text(question).foregroundStyle(KoeTheme.textPrimary)
+        }
+        .tint(KoeTheme.textSecondary)
+        .listRowBackground(KoeTheme.surface)
+    }
+
+    private func faq(_ question: String, _ answer: String) -> some View {
+        faq(question, answer) { EmptyView() }
+    }
+
+    private var faqSection: some View {
+        Section {
+            faq("キーボードの録音ボタンで KoeStyle が開いてしまう",
+                "iOS ではキーボードがマイクを使えないため、KoeStyle がマイクを開いて待っている間（画面の上にオレンジの点が出ている間）だけ、画面を切り替えずに録音できます。待機が切れていると KoeStyle が開くので、左上の「◀」で元のアプリに戻ってから話してください。待つ長さは「保存と待機」で変えられます。")
+            faq("キーボードに出てこない・文字が入力欄に入らない",
+                "下のボタンで設定アプリを開き、「キーボード」で KoeStyle と「フルアクセスを許可」をオンにしてください。フルアクセスは、文字にした結果を入力欄に入れるのに使います。") {
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    Label("設定アプリを開く", systemImage: "gear")
+                }
+                .tint(KoeTheme.idle)
+                .listRowBackground(KoeTheme.surface)
+            }
+            faq("録音が止まらない・ボタンが反応しない",
+                "強制リセットで、録音・待機・表示をはじめの状態に戻せます。録音中の音声は消えます。") {
+                Button(role: .destructive) {
+                    confirmHelpReset = true
+                } label: {
+                    Label("強制リセット", systemImage: "arrow.counterclockwise")
+                }
+                .listRowBackground(KoeTheme.surface)
+                .confirmationDialog("録音・待機・表示をまとめて片付けます", isPresented: $confirmHelpReset, titleVisibility: .visible) {
+                    Button("リセット", role: .destructive) {
+                        rec.forceReset()
+                        helpNote = "リセットしました。"
+                    }
+                }
+                if !helpNote.isEmpty {
+                    Text(helpNote)
+                        .font(.footnote)
+                        .foregroundStyle(KoeTheme.success)
+                        .listRowBackground(KoeTheme.surface)
+                }
+            }
+            #if KOE_STORE
+            faq("整形や要約がうまくいかない・時間がかかる",
+                "整形・要約は、クラウドのプランではクラウドの AI、そのほかは Apple Intelligence か端末内の AI で行います。使う AI は「文字起こしと整え方」で確かめられます。Apple Intelligence は iPhone の設定でオンにしておく必要があり、端末内の AI ははじめにダウンロードが要ります。長い議事録は数分かかることがあります。")
+            #else
+            faq("整形や要約がうまくいかない・時間がかかる",
+                "整形・要約は、Apple Intelligence か端末内の AI、または設定した自宅 PC・クラウドで行います。使う AI は「文字起こしと整え方」で確かめられます。長い議事録は数分かかることがあります。")
+            #endif
+            faq("整形中にほかの画面に移っても大丈夫？",
+                "はい。履歴の「形を変える」や「やり直す」は、ほかの画面に移っても続きます。KoeStyle を閉じている間に終わると、通知でお知らせします。長く閉じたままだと iOS に止められることがあるので、そのときはもう一度やり直してください。")
+            #if KOE_STORE
+            faq("サブスクの解約・購入の復元",
+                "解約は下の「サブスクを管理・解約」か、iPhone の設定のサブスクリプションからできます。機種を変えたなどでプランが消えたときは「購入を復元」を押してください。") {
+                Button("サブスクを管理・解約") { showManageHelp = true }
+                    .tint(KoeTheme.idle)
+                    .listRowBackground(KoeTheme.surface)
+                Button("購入を復元") {
+                    Task {
+                        do {
+                            try await sub.restore()
+                            restoreNote = sub.active || sub.adFree ? "復元しました。" : "復元できる購入はありませんでした。"
+                        } catch {
+                            restoreNote = "復元できませんでした: \(error.localizedDescription)"
+                        }
+                    }
+                }
+                .tint(KoeTheme.idle)
+                .listRowBackground(KoeTheme.surface)
+                if !restoreNote.isEmpty {
+                    Text(restoreNote)
+                        .font(.footnote)
+                        .foregroundStyle(KoeTheme.textSecondary)
+                        .listRowBackground(KoeTheme.surface)
+                }
+            }
+            faq("話した内容はどこかに送られますか",
+                "標準では、録音も文字にした文章も iPhone の中だけで扱います。クラウドのプランでクラウドを選んだときだけ、KoeStyle の中継を通して OpenAI に送ります（中継には残しません）。くわしくはプライバシーポリシーをご覧ください。") {
+                Link("プライバシーポリシー", destination: KoeSubscription.privacyURL)
+                    .tint(KoeTheme.idle)
+                    .listRowBackground(KoeTheme.surface)
+            }
+            #endif
+        } header: {
+            Text("よくある質問")
+        }
+    }
+
+    private var contactSection: some View {
+        Section {
+            Button {
+                feedback = .idea
+            } label: {
+                Label("ご意見・ご要望を送る", systemImage: "bubble.left")
+            }
+            .tint(KoeTheme.idle)
+            .listRowBackground(KoeTheme.surface)
+            Button {
+                feedback = .bug
+            } label: {
+                Label("不具合を報告する", systemImage: "ladybug")
+            }
+            .tint(KoeTheme.idle)
+            .listRowBackground(KoeTheme.surface)
+            Button {
+                feedback = .question
+            } label: {
+                Label("質問する", systemImage: "questionmark.bubble")
+            }
+            .tint(KoeTheme.idle)
+            .listRowBackground(KoeTheme.surface)
+        } header: {
+            Text("お問い合わせ")
+        } footer: {
+            Text("送る前に、いっしょに送る情報を確かめられます。いただいた声は、次の版づくりに使います。")
+        }
+    }
+
+    private var aboutSection: some View {
+        Section {
+            LabeledContent("バージョン", value: KoeSupport.version)
+                .listRowBackground(KoeTheme.surface)
+            #if KOE_STORE
+            Link("利用規約", destination: KoeSubscription.termsURL)
+                .tint(KoeTheme.idle)
+                .listRowBackground(KoeTheme.surface)
+            Link("プライバシーポリシー", destination: KoeSubscription.privacyURL)
+                .tint(KoeTheme.idle)
+                .listRowBackground(KoeTheme.surface)
+            #endif
+        } header: {
+            Text("このアプリについて")
         }
     }
 }
