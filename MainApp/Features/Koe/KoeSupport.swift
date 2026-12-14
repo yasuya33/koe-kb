@@ -1,7 +1,8 @@
 //
 //  KoeSupport.swift
 //  koe: 1.1 設定の「ヘルプとフィードバック」から送るご意見・不具合の報告。
-//  送り先はメール（mailAddress。空のあいだはメールの行を出さない）と GitHub Issues（誰でも読める公開の場）。
+//  送り先は Google フォーム（formURL）。フォームの URL が入るまでは GitHub Issues（誰でも読める公開の場）で代える。
+//  メール（mailAddress）は空のあいだ行を出さない。
 //  添えるのはアプリの版・iOS・機種・使っている AI と、選んだときだけ動作ログ（話した内容は含まない）。送る前に中身を見せる。
 //
 
@@ -10,6 +11,10 @@ import UIKit
 
 @MainActor
 enum KoeSupport {
+    /// ご意見・不具合を受け付ける Google フォームの回答用 URL（https://docs.google.com/forms/d/e/…/viewform）。
+    /// 空のあいだは GitHub Issues を代わりに出す
+    static let formURLString = ""
+    static var formURL: URL? { formURLString.isEmpty ? nil : URL(string: formURLString) }
     /// お問い合わせのメールの宛先。空のあいだは「メールで送る」を出さない
     static let mailAddress = ""
     static let issuesURL = URL(string: "https://github.com/yasuya33/koe-kb/issues")!
@@ -152,6 +157,9 @@ struct KoeFeedbackSheet: View {
     private var sentLogs: [String]? { attachLog ? Array(logs.prefix(30)) : nil }
     private var ready: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var hasMail: Bool { !KoeSupport.mailAddress.isEmpty }
+    private var hasForm: Bool { KoeSupport.formURL != nil }
+
+    private enum Destination { case form, mail, github }
 
     var body: some View {
         NavigationStack {
@@ -190,14 +198,21 @@ struct KoeFeedbackSheet: View {
                     Text("アプリの版・iOS・機種・使っている AI を添えます。動作ログは操作の記録で、話した内容や文字にした文章は含みません。")
                 }
                 Section {
-                    if hasMail {
-                        Button { open(mail: true) } label: { Label("メールで送る", systemImage: "envelope") }
+                    if hasForm {
+                        Button { open(.form) } label: { Label("フォームで送る", systemImage: "paperplane") }
                             .disabled(!ready)
                             .listRowBackground(KoeTheme.surface)
                     }
-                    Button { open(mail: false) } label: { Label("GitHub に書く（公開）", systemImage: "globe") }
-                        .disabled(!ready)
-                        .listRowBackground(KoeTheme.surface)
+                    if hasMail {
+                        Button { open(.mail) } label: { Label("メールで送る", systemImage: "envelope") }
+                            .disabled(!ready)
+                            .listRowBackground(KoeTheme.surface)
+                    }
+                    if !hasForm {
+                        Button { open(.github) } label: { Label("GitHub に書く（公開）", systemImage: "globe") }
+                            .disabled(!ready)
+                            .listRowBackground(KoeTheme.surface)
+                    }
                     Button { copy() } label: { Label("内容をコピー", systemImage: "doc.on.doc") }
                         .disabled(!ready)
                         .listRowBackground(KoeTheme.surface)
@@ -208,8 +223,8 @@ struct KoeFeedbackSheet: View {
                             .listRowBackground(KoeTheme.surface)
                     }
                 } footer: {
-                    Text(hasMail
-                         ? "メールは KoeStyle の作り手にだけ届きます。GitHub は誰でも読める公開の場で、GitHub のアカウントが要ります。名前や連絡先は書かないでください。"
+                    Text(hasForm
+                         ? "「フォームで送る」を押すと、書いた内容といっしょに送る情報をコピーしてフォームを開きます。フォームの内容の欄に貼って送ってください。KoeStyle の作り手にだけ届きます。"
                          : "GitHub は誰でも読める公開の場で、GitHub のアカウントが要ります。名前や連絡先は書かないでください。")
                 }
             }
@@ -228,24 +243,26 @@ struct KoeFeedbackSheet: View {
         .presentationDragIndicator(.visible)
     }
 
-    /// 全文をコピーしてから、メールのアプリか GitHub を開く（開けなかったとき・長くて削ったときは貼ってもらう）
-    private func open(mail: Bool) {
+    /// 全文をコピーしてから、フォーム・メールのアプリ・GitHub を開く（フォームと、長くて削ったときは貼ってもらう）
+    private func open(_ to: Destination) {
         UIPasteboard.general.string = KoeSupport.body(kind, text: text, logs: sentLogs)
-        let url = mail
-            ? KoeSupport.mailURL(kind, text: text, logs: sentLogs)
-            : KoeSupport.issueURL(kind, text: text, logs: sentLogs)
+        let url: URL?
+        switch to {
+        case .form: url = KoeSupport.formURL
+        case .mail: url = KoeSupport.mailURL(kind, text: text, logs: sentLogs)
+        case .github: url = KoeSupport.issueURL(kind, text: text, logs: sentLogs)
+        }
         Task {
             let opened: Bool
             if let url { opened = await UIApplication.shared.open(url) } else { opened = false }
             noteOK = opened
-            if opened {
-                note = mail
-                    ? "メールのアプリを開きました。送ってくださると届きます。ありがとうございます。"
-                    : "GitHub を開きました。足りない部分は、コピーしておいた全文を貼ってください。"
-            } else {
-                note = mail
-                    ? "メールのアプリを開けませんでした。全文をコピーしたので、\(KoeSupport.mailAddress) 宛てのメールに貼ってください。"
-                    : "GitHub を開けませんでした。全文をコピーしたので、あとで貼ってください。"
+            switch (to, opened) {
+            case (.form, true): note = "フォームを開きました。コピーした内容を「内容」の欄に貼って送ってください。"
+            case (.form, false): note = "フォームを開けませんでした。内容はコピーしてあります。"
+            case (.mail, true): note = "メールのアプリを開きました。送ってくださると届きます。ありがとうございます。"
+            case (.mail, false): note = "メールのアプリを開けませんでした。全文をコピーしたので、\(KoeSupport.mailAddress) 宛てのメールに貼ってください。"
+            case (.github, true): note = "GitHub を開きました。足りない部分は、コピーしておいた全文を貼ってください。"
+            case (.github, false): note = "GitHub を開けませんでした。全文をコピーしたので、あとで貼ってください。"
             }
         }
     }

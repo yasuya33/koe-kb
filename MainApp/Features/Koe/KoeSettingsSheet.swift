@@ -148,13 +148,15 @@ struct KoeSettingsSheet: View {
         page("使い方") { guideSection }
     }
 
-    /// 1.1: よくある質問 → お問い合わせ → このアプリについて。動作ログとリセットはその先のページへ
+    /// 1.1: よくある質問 → お問い合わせ → このアプリについて → ライセンス。
+    /// 動作ログと強制リセットは作り手の確かめ用で、TestFlight と Xcode のビルドだけに出す（本番では、固まったらアプリを終了して開き直せば戻る）
     private var troublePage: some View {
         page("ヘルプとフィードバック") {
             faqSection
             contactSection
             aboutSection
             licenseSection
+            if KoeSupport.isTestBuild {
             Section {
                 NavigationLink {
                     page("動作ログとリセット") { diagnosticsSection }
@@ -163,7 +165,8 @@ struct KoeSettingsSheet: View {
                 }
                 .listRowBackground(KoeTheme.surface)
             } footer: {
-                Text("お問い合わせのときに動作ログを頼まれたら、ここからコピーできます。")
+                Text("TestFlight のビルドだけに出ます。")
+            }
             }
         }
         .sheet(item: $feedback) { kind in
@@ -910,7 +913,8 @@ struct KoeSettingsSheet: View {
                 .listRowBackground(KoeTheme.surface)
             }
             faq("録音が止まらない・ボタンが反応しない",
-                "強制リセットで、録音・待機・表示をはじめの状態に戻せます。録音中の音声は消えます。") {
+                "アプリを切り替える画面で KoeStyle を上にスワイプして終了し、もう一度開いてください。録音・待機・ロック画面の表示がはじめの状態に戻ります。直らないときは、下の「不具合を報告する」から動作ログを添えて送ってください。") {
+                if KoeSupport.isTestBuild {
                 Button(role: .destructive) {
                     confirmHelpReset = true
                 } label: {
@@ -928,6 +932,7 @@ struct KoeSettingsSheet: View {
                         .font(.footnote)
                         .foregroundStyle(KoeTheme.success)
                         .listRowBackground(KoeTheme.surface)
+                }
                 }
             }
             #if KOE_STORE
@@ -1002,7 +1007,7 @@ struct KoeSettingsSheet: View {
         } header: {
             Text("お問い合わせ")
         } footer: {
-            Text("送る前に、いっしょに送る情報を確かめられます。いただいた声は、次の版づくりに使います。")
+            Text("送る前に、いっしょに送る情報を確かめられます。うまく動かないときは、動作ログを添えて送ってください（話した内容は含みません）。")
         }
     }
 
