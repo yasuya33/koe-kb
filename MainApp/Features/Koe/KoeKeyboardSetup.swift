@@ -70,7 +70,7 @@ struct KoeSetupCard: View {
                 }
                 Text("設定を続ける（1分）")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(KoeTheme.onAccent)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(KoeTheme.idle, in: Capsule())
             }
@@ -102,15 +102,18 @@ struct KoeKeyboardGuideSheet: View {
         return done.indices.map { i -> StepState in done[i] ? .done : (i == current ? .current : .todo) }
     }
 
+    /// 残りの手順の数
+    private var remaining: Int { states.filter { $0 != .done }.count }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("キーボードを追加する")
-                        .font(.title.weight(.bold))
+                    Text(remaining == 0 ? "キーボードの設定は済みです" : "キーボードの設定があと\(remaining)つです")
+                        .font(.title2.weight(.bold))
                         .fontDesign(.rounded)
                         .foregroundStyle(KoeTheme.textPrimary)
-                    Text("3つの手順で、LINE やメモなど、どのアプリでも声で入力できるようになります。")
+                    Text("3つ済ませると、LINE やメモなど、どのアプリでも声で入力できます。")
                         .font(.subheadline)
                         .foregroundStyle(KoeTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -118,11 +121,11 @@ struct KoeKeyboardGuideSheet: View {
 
                     VStack(spacing: 10) {
                         step(1, states[0], "声を文字にしてみる",
-                             "ホームのボタンをタップして話すと、ここで文字になります。")
+                             "ホームの丸いボタンを押して話すと、文字になります。")
                         step(2, states[1], "KoeStyle をキーボードに追加",
-                             "下のボタンで開く設定アプリの画面で「キーボード」を開き、「KoeStyle」をオン")
+                             "設定アプリの「キーボード」で KoeStyle をオンにします。")
                         step(3, states[2], "フルアクセスを許可",
-                             "同じ画面で「フルアクセスを許可」をオン。文字起こしの結果を入力欄に入れるのに使います。")
+                             "同じ画面で「フルアクセスを許可」をオンにします。文字にした結果を入力欄に入れるのに使います。")
                     }
                     .padding(.top, 22)
 
@@ -130,7 +133,7 @@ struct KoeKeyboardGuideSheet: View {
                         Image(systemName: "info.circle")
                             .foregroundStyle(KoeTheme.idle)
                             .padding(.top, 2)
-                        Text("追加したら、どのアプリでもキーボードの上の段のマイクで録音できます。終わると KoeStyle に戻ったとき、このガイドは自動で閉じます。")
+                        Text("追加したら、キーボードの上の段のマイクで録音できます。終わって戻ると、この画面は自動で閉じます。")
                             .font(.footnote)
                             .foregroundStyle(KoeTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -149,7 +152,7 @@ struct KoeKeyboardGuideSheet: View {
                 } label: {
                     Label("設定アプリを開く", systemImage: "arrow.up.forward.square")
                         .font(.body.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(KoeTheme.onAccent)
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .background(KoeTheme.idle, in: Capsule())
                 }
@@ -182,10 +185,10 @@ struct KoeKeyboardGuideSheet: View {
             ZStack {
                 Circle().fill(state == .done ? KoeTheme.success : state == .current ? KoeTheme.idle : KoeTheme.textPrimary.opacity(0.07))
                 if state == .done {
-                    Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
+                    Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(KoeTheme.onAccent)
                 } else {
                     Text("\(number)").font(.subheadline.weight(.bold))
-                        .foregroundStyle(state == .current ? .white : KoeTheme.textSecondary)
+                        .foregroundStyle(state == .current ? KoeTheme.onAccent : KoeTheme.textSecondary)
                 }
             }
             .frame(width: 30, height: 30)

@@ -27,9 +27,9 @@ enum KoeError: LocalizedError {
         case .server(let code): return "PC の処理に失敗しました（\(code)）。koe-desk が起動しているか、Tailscale がオンか確認してください"
         case .noDeviceSpeech:
             #if KOE_STORE
-            return "この端末ではローカルモデル（日本語の音声認識）を使えません"
+            return "この iPhone では日本語の音声認識を使えません"
             #else
-            return "この端末ではローカルモデル（日本語の音声認識）を使えません（設定で自宅 PC を選べます）"
+            return "この iPhone では日本語の音声認識を使えません（設定で自宅 PC を選べます）"
             #endif
         case .noVoice: return "声が聞き取れませんでした"
         case .timeout: return "時間内に終わりませんでした"

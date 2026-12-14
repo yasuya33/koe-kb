@@ -134,7 +134,7 @@ private struct KoeHistoryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(entry.audio != nil ? "文字起こしできなかった録音（タップしてやり直す）" : entry.text)
+            Text(entry.audio != nil ? "文字にできませんでした（タップしてやり直す）" : entry.text)
                 .font(.body)
                 .foregroundStyle(entry.audio != nil ? KoeTheme.recording : KoeTheme.textPrimary)
                 .lineLimit(2)
@@ -189,7 +189,7 @@ private struct KoeEntryDetail: View {
                                 .foregroundStyle(KoeTheme.recording)
                         }
                         if e.audio != nil {
-                            Label("文字起こしできなかった録音です。\(KoeSettings.usesDevice ? "" : "PC の koe-desk と Tailscale がオンになったら")やり直してください。音声ファイルのまま共有（AirDrop など）もできます。",
+                            Label("文字にできませんでした。\(KoeSettings.usesDevice ? "" : "PC の koe-desk と Tailscale がオンになったら")やり直してください。音声ファイルのまま共有（AirDrop など）もできます。",
                                   systemImage: "exclamationmark.arrow.triangle.2.circlepath")
                                 .font(.footnote)
                                 .foregroundStyle(KoeTheme.textSecondary)

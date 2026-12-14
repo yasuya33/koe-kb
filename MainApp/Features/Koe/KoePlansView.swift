@@ -121,7 +121,7 @@ struct KoePlansView: View {
                     Spacer()
                     Text("おすすめ")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(KoeTheme.onAccent)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(KoeTheme.processing, in: Capsule())
@@ -211,7 +211,7 @@ struct KoePlansView: View {
                 } label: {
                     Group {
                         if buying {
-                            ProgressView().tint(.white)
+                            ProgressView().tint(KoeTheme.onAccent)
                         } else {
                             Text(p.id == KoeSubscription.cloudID
                                  ? "クラウドを \(p.displayPrice)/月 で始める"
@@ -219,7 +219,7 @@ struct KoePlansView: View {
                         }
                     }
                     .font(.body.weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(KoeTheme.onAccent)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(KoeTheme.idle, in: Capsule())
                 }

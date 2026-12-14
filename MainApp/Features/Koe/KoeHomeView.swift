@@ -191,15 +191,15 @@ struct KoeHomeView: View {
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .foregroundStyle(KoeTheme.textPrimary)
-                Text(rec.recordingFromKeyboard ? "左上の「◀」で元のアプリに戻って話せます" : "タップで停止して文字起こし")
+                Text(rec.recordingFromKeyboard ? "左上の ◀ で元のアプリに戻れます。そのまま話してください" : "止めると文字になります")
                     .font(.footnote)
                     .foregroundStyle(KoeTheme.textSecondary)
             case "processing":
-                Text("文字起こし中")
+                Text("文字にしています")
                     .font(.title2.weight(.medium))
                     .fontDesign(.rounded)
                     .foregroundStyle(KoeTheme.textPrimary)
-                Text("そのまま次を録ることもできます")
+                Text("このまま次も録れます")
                     .font(.footnote)
                     .foregroundStyle(KoeTheme.textSecondary)
             default:
@@ -286,7 +286,7 @@ struct KoeHomeView: View {
                     .sensoryFeedback(.success, trigger: copied) { _, now in now }
                 }
             }
-            Text(e.audio != nil ? "文字起こしできなかった録音です。下の「履歴」からやり直せます" : e.text)
+            Text(e.audio != nil ? "文字にできませんでした。履歴からやり直せます" : e.text)
                 .font(.body)
                 .foregroundStyle(KoeTheme.textPrimary)
                 .lineLimit(expanded ? nil : 4)
@@ -382,7 +382,7 @@ struct KoeBackdrop: View {
     var body: some View {
         ZStack {
             KoeTheme.background
-            RadialGradient(colors: [KoeTheme.accent(phase).opacity(0.22), .clear],
+            RadialGradient(colors: [KoeTheme.accent(phase).opacity(0.10), .clear],  // 1.1: 紙の色を活かして光は控えめに
                            center: UnitPoint(x: 0.5, y: 0.45), startRadius: 10, endRadius: 380)
             Canvas { ctx, size in
                 let step: CGFloat = 22
