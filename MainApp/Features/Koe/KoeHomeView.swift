@@ -21,12 +21,24 @@ struct KoeHomeView: View {
     var openHistory: () -> Void = {}
     @State private var copied = false
     @State private var expanded = false
+    // 1.1: キーボードを追加するまでの設定カードとガイド、プランの画面
+    @ObservedObject private var setup = KoeKeyboardSetup.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showGuide = false
+    #if KOE_STORE
+    @State private var showPlans = false
+    #endif
 
     var body: some View {
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 0) {
                     header
+                    if !setup.keyboardAdded {
+                        KoeSetupCard(done: setup.doneCount(triedVoice: !history.items.isEmpty)) { showGuide = true }
+                            .padding(.top, 16)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                     modeChips.padding(.top, 18)
                     // ボタンの上は固定の余白: 結果カードが出ても、押す位置が動かない
                     Color.clear.frame(height: max(16, geo.size.height * 0.06))
@@ -43,6 +55,9 @@ struct KoeHomeView: View {
                         } else if let latest = history.items.first {
                             latestCard(latest)
                         }
+                        #if KOE_STORE
+                        KoePlansEntry { showPlans = true }
+                        #endif
                     }
                 }
                 .padding(.horizontal, 20)
@@ -71,6 +86,17 @@ struct KoeHomeView: View {
         }) {
             KoeSettingsSheet()
                 .environmentObject(keyboardConfiguration)
+        }
+        .sheet(isPresented: $showGuide) {
+            KoeKeyboardGuideSheet(triedVoice: !history.items.isEmpty)
+        }
+        #if KOE_STORE
+        .sheet(isPresented: $showPlans) { KoePlansView() }
+        #endif
+        .animation(.spring(duration: 0.45), value: setup.keyboardAdded)
+        // 設定アプリでキーボードを追加して戻ってきたら、カードを消す
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { setup.refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .koeModeChanged)) { _ in mode = KoeSettings.mode }
         .task {
@@ -165,15 +191,15 @@ struct KoeHomeView: View {
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .foregroundStyle(KoeTheme.textPrimary)
-                Text(rec.recordingFromKeyboard ? "左上の「◀」で元のアプリに戻って話せます" : "タップで停止して文字起こし")
+                Text(rec.recordingFromKeyboard ? "左上の ◀ で元のアプリに戻れます。そのまま話してください" : "止めると文字になります")
                     .font(.footnote)
                     .foregroundStyle(KoeTheme.textSecondary)
             case "processing":
-                Text("文字起こし中")
+                Text("文字にしています")
                     .font(.title2.weight(.medium))
                     .fontDesign(.rounded)
                     .foregroundStyle(KoeTheme.textPrimary)
-                Text("そのまま次を録ることもできます")
+                Text("このまま次も録れます")
                     .font(.footnote)
                     .foregroundStyle(KoeTheme.textSecondary)
             default:
@@ -260,7 +286,7 @@ struct KoeHomeView: View {
                     .sensoryFeedback(.success, trigger: copied) { _, now in now }
                 }
             }
-            Text(e.audio != nil ? "文字起こしできなかった録音です。下の「履歴」からやり直せます" : e.text)
+            Text(e.audio != nil ? "文字にできませんでした。履歴からやり直せます" : e.text)
                 .font(.body)
                 .foregroundStyle(KoeTheme.textPrimary)
                 .lineLimit(expanded ? nil : 4)
@@ -356,7 +382,7 @@ struct KoeBackdrop: View {
     var body: some View {
         ZStack {
             KoeTheme.background
-            RadialGradient(colors: [KoeTheme.accent(phase).opacity(0.22), .clear],
+            RadialGradient(colors: [KoeTheme.accent(phase).opacity(0.10), .clear],  // 1.1: 紙の色を活かして光は控えめに
                            center: UnitPoint(x: 0.5, y: 0.45), startRadius: 10, endRadius: 380)
             Canvas { ctx, size in
                 let step: CGFloat = 22

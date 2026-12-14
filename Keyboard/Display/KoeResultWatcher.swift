@@ -20,6 +20,7 @@ private enum KoeKeyboardKeys {
     static let resultMore = "koe.lastResultMore"  // result の後も次の結果が続く
     static let toggleSeq = "koe.toggleSeq"  // ストア版: 録音 / 停止を押した回数（本体は増えた分だけ動く）
     static let level = "koe.level"        // ストア版: 録音中の声の大きさ（0〜7）
+    static let fullAccess = "koe.keyboardFullAccess"  // フルアクセスありで開かれたことがある（本体のキーボード設定ガイドが読む）
 }
 
 /// 本体（KoeShared/KoeShared.swift の KoeDarwin）と同じ Darwin 通知の名前（頭は App Group の ID から作る。個人版は com.yasuya.koekb）
@@ -99,6 +100,10 @@ extension KeyboardViewController {
         #endif
         koeCurrent = self
         koeWatchOwner = self
+        // 本体のキーボード設定ガイドに「フルアクセス済み」を伝える（フルアクセスが無いと App Group に書けないので、ありのときだけ書く）
+        if hasFullAccess, !koeDefaults.bool(forKey: KoeKeyboardKeys.fullAccess) {
+            koeDefaults.set(true, forKey: KoeKeyboardKeys.fullAccess)
+        }
         Self.koeObserveDarwin()
         let vs = Self.variableStates
         vs.koePanel = nil  // 開いたままキーボードを閉じた一覧は閉じておく

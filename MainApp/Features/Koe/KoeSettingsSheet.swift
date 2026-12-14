@@ -1,6 +1,7 @@
 //
 //  KoeSettingsSheet.swift
-//  koe: 右上のボタンから開く設定。並びは 文字起こし → （個人版で自宅 PC のとき）送り先 → 整形・要約の AI → 入力方法 → 見た目 → 使い方 → 診断 → ライセンス。
+//  koe: 右上のボタンから開く設定。1.1: 先頭に今のプラン（ストア版）、その下にまとまりごとの 6 行
+//  （文字起こしと整え方 / 保存と待機 / キーボード / 見た目 / 使い方 / 困ったとき）。各行は今の状態を 1 行で見せ、細かい項目と説明は行の先のページに置く。
 //  ストア版は自宅 PC の項目を一切出さない（#if KOE_STORE）
 //
 
@@ -46,26 +47,21 @@ struct KoeSettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                placeSection
                 #if KOE_STORE
-                if KoeCloud.configured || KoeAds.enabled { storeCloudSection }
-                #else
-                if !usesDevice { serverSection }
-                if place == "cloud" { cloudSection }
+                if KoeCloud.configured || KoeAds.enabled { planSummarySection }
                 #endif
-                if usesDevice { aiSection }
-                if usesDevice { templateSection }
-                exportSection
-                standbySection
-                layoutSection
-                appearanceSection
-                guideSection
-                diagnosticsSection
-                licenseSection
+                Section {
+                    row("文字起こしと整え方", symbol: "waveform", detail: transcribeSummary) { transcribePage }
+                    row("保存と待機", symbol: "folder", detail: saveSummary) { savePage }
+                    row("キーボード", symbol: "keyboard", detail: "入力方法・ライブ変換・フリック") { keyboardPage }
+                    row("見た目", symbol: "circle.lefthalf.filled", detail: appearanceName) { appearancePage }
+                    row("使い方", symbol: "questionmark.circle", detail: "キーボード・議事録・背面タップ") { guidePage }
+                    row("困ったとき", symbol: "wrench.and.screwdriver", detail: "動作ログ・リセット・ライセンス") { troublePage }
+                }
             }
             .scrollContentBackground(.hidden)
             .background(KoeTheme.background.ignoresSafeArea())
-            .navigationTitle("KoeStyle の設定")
+            .navigationTitle("設定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -73,13 +69,152 @@ struct KoeSettingsSheet: View {
                 }
             }
         }
+        .tint(KoeTheme.idle)
         .presentationBackground(KoeTheme.background)
         .presentationDragIndicator(.visible)
     }
 
+    // MARK: 1.1: まとまりの行と、その先のページ
+
+    /// 設定の 1 行: 名前と今の状態。押すとそのまとまりのページへ
+    private func row<Destination: View>(_ title: String, symbol: String, detail: String,
+                                        @ViewBuilder destination: @escaping () -> Destination) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(KoeTheme.textPrimary)
+                    .frame(width: 30, height: 30)
+                    .background(KoeTheme.textPrimary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(KoeTheme.textPrimary)
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(KoeTheme.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .listRowBackground(KoeTheme.surface)
+    }
+
+    /// 行の先のページ（設定と同じ紙の背景）
+    private func page<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        Form { content() }
+            .scrollContentBackground(.hidden)
+            .background(KoeTheme.background.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var transcribePage: some View {
+        page("文字起こしと整え方") {
+            placeSection
+            #if !KOE_STORE
+            if !usesDevice { serverSection }
+            if place == "cloud" { cloudSection }
+            #endif
+            if usesDevice { aiSection }
+            if usesDevice { templateSection }
+        }
+    }
+
+    private var savePage: some View {
+        page("保存と待機") {
+            exportSection
+            standbySection
+        }
+    }
+
+    private var keyboardPage: some View {
+        page("キーボード") { layoutSection }
+    }
+
+    private var appearancePage: some View {
+        page("見た目") { appearanceSection }
+    }
+
+    private var guidePage: some View {
+        page("使い方") { guideSection }
+    }
+
+    private var troublePage: some View {
+        page("困ったとき") {
+            diagnosticsSection
+            licenseSection
+        }
+    }
+
+    /// 「文字起こしと整え方」の行に出す今の状態
+    private var transcribeSummary: String {
+        #if KOE_STORE
+        let base = KoeSettings.usesCloud ? "クラウドで" : "この iPhone で"
+        #else
+        let base = place == "cloud" ? "クラウドで" : usesDevice ? "この iPhone で" : "自宅 PC で"
+        #endif
+        return KoeTemplates.unlocked ? base + "・テンプレート" : base
+    }
+
+    /// 「保存と待機」の行に出す今の状態
+    private var saveSummary: String {
+        let folder = exportFolder.map { "「\($0)」に保存" } ?? "フォルダに保存しない"
+        return folder + "・\(standbyMinutes) 分で待機を終える"
+    }
+
+    private var appearanceName: String {
+        switch appearance {
+        case "light": return "ライト"
+        case "dark": return "ダーク"
+        default: return "iPhone に合わせる"
+        }
+    }
+
+    #if KOE_STORE
+    /// 先頭の今のプラン。細かい項目（購入・復元・クラウドの切り替え）は「プランを見る」の先
+    private var planSummarySection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(planTitle)
+                    .font(.headline)
+                    .foregroundStyle(KoeTheme.textPrimary)
+                Text(planDetail)
+                    .font(.footnote)
+                    .foregroundStyle(KoeTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 4)
+            .listRowBackground(KoeTheme.surface)
+            NavigationLink {
+                page("プラン") { storeCloudSection }
+            } label: {
+                Text("プランを見る").foregroundStyle(KoeTheme.idle)
+            }
+            .listRowBackground(KoeTheme.surface)
+        }
+        .task { await sub.refresh() }
+    }
+
+    private var planTitle: String {
+        if sub.active { return "クラウドのプランを使っています" }
+        if sub.adFree { return "広告なしのプランを使っています" }
+        return "いまは無料で使っています"
+    }
+
+    private var planDetail: String {
+        if sub.active {
+            return cloudOn ? "クラウドで文字にしています。広告は出ません。" : "いまはこの iPhone の中で文字にしています。広告は出ません。"
+        }
+        if sub.adFree { return "この iPhone の中で文字にしています。広告は出ません。" }
+        return KoeAds.enabled ? "この iPhone の中で文字にしています。広告が出ます。" : "この iPhone の中で文字にしています。"
+    }
+    #endif
+
     // MARK: 文字起こし（ストア版: ローカルモデル / クラウド（準備中）、個人版: ローカルモデル / 自宅 PC）
 
-    private static let localName = "ローカルモデル（端末内・無料・オフライン）"
+    private static let localName = "この iPhone で（無料）"
 
     @ViewBuilder
     private var placeSection: some View {
@@ -88,7 +223,7 @@ struct KoeSettingsSheet: View {
             LabeledContent(Self.localName, value: KoeSettings.usesCloud ? "クラウドを使えないとき" : "使用中")
                 .listRowBackground(KoeTheme.surface)
             if !KoeCloud.configured {
-                LabeledContent("クラウド（高精度）", value: "準備中")
+                LabeledContent("クラウドで（高精度・プラン）", value: "準備中")
                     .foregroundStyle(KoeTheme.textTertiary)
                     .listRowBackground(KoeTheme.surface)
             }
@@ -116,14 +251,14 @@ struct KoeSettingsSheet: View {
         } footer: {
             #if KOE_STORE
             Text(KoeCloud.configured
-                 ? "ローカルモデルは、音声も文章も端末の外に出しません。初回だけ日本語の音声モデル（OS 標準）をダウンロードします。より精度の高いクラウドは、下のサブスクで使えます。"
-                 : "ローカルモデルは、音声も文章も端末の外に出しません。初回だけ日本語の音声モデル（OS 標準）をダウンロードします。より精度の高いクラウドは、今後追加する予定です。")
+                 ? "この iPhone で文字にするときは、音声も文章も iPhone の外に出ません。はじめに日本語の音声データを1回だけ取り込みます。より精度の高いクラウドは、プランで使えます。"
+                 : "この iPhone で文字にするときは、音声も文章も iPhone の外に出ません。はじめに日本語の音声データを1回だけ取り込みます。より精度の高いクラウドは、今後追加する予定です。")
             #else
             Text(place == "cloud"
                  ? "録音を自分の中継（Cloudflare Workers）から OpenAI に送って文字起こしし、整形・要約もクラウドで行います。つながらない・月の上限に達したときは端末内に切り替えます。"
                  : usesDevice
-                 ? "ローカルモデルは、音声も文章も端末の外に出しません。初回だけ日本語の音声モデル（OS 標準）をダウンロードします。"
-                 : KoeSettings.deviceAvailable ? "自分の PC で動かす koe-desk に送って文字起こしします。" : "ローカルモデルは iOS 26 から使えます。")
+                 ? "この iPhone で文字にするときは、音声も文章も iPhone の外に出ません。はじめに日本語の音声データを1回だけ取り込みます。"
+                 : KoeSettings.deviceAvailable ? "自分の PC で動かす koe-desk に送って文字起こしします。" : "この iPhone での文字起こしは iOS 26 から使えます。")
             #endif
         }
     }
@@ -532,9 +667,9 @@ struct KoeSettingsSheet: View {
                     .listRowBackground(KoeTheme.surface)
             }
         } header: {
-            Text("ファイルにも保存")
+            Text("ファイルに保存")
         } footer: {
-            Text("文字起こしのたびに、選んだフォルダへ 1 件 1 ファイル（例: 2026-12-05_143012_議事録.md）で保存します。OneDrive・Google ドライブ・Dropbox・iCloud Drive など「ファイル」アプリで選べる場所なら、PC と共有しているフォルダにも置けます。あとから形を変えると同じファイルを書き直します。KoeStyle の履歴を消しても、保存したファイルは消えません。保存できなかったものは、KoeStyle を開いたときに送り直します。")
+            Text("文字にするたびに、選んだフォルダへ1件ずつ保存します（例: 2026-12-05_143012_議事録.md）。iCloud Drive など「ファイル」アプリで選べる場所に置けます。あとから形を変えると同じファイルを書き直し、KoeStyle の履歴を消してもファイルは残ります。")
         }
         .fileImporter(isPresented: $pickFolder, allowedContentTypes: [.folder]) { result in
             do {
@@ -560,7 +695,7 @@ struct KoeSettingsSheet: View {
         } header: {
             Text("待機")
         } footer: {
-            Text("キーボードから画面を切り替えずに録音できるよう、KoeStyle はマイクを開いて待ちます（画面上部のオレンジの点と、ロック画面・Dynamic Island の表示）。録音も文字起こしもしない時間がここで選んだ分だけ続くと、待機を終えてマイクを閉じます。Dynamic Island の「待機を終える」でいつでも終えられ、KoeStyle を開くとまた待機を始めます。")
+            Text("キーボードからすぐ録れるよう、マイクを開いて待ちます（画面上部にオレンジの点）。何もしない時間がこの長さ続くと止まります。Dynamic Island からもいつでも止められ、KoeStyle を開くとまた待ちます。")
         }
     }
 
@@ -599,7 +734,7 @@ struct KoeSettingsSheet: View {
             KoeGuideRow(symbol: "capsule.portrait", title: "Dynamic Island",
                         text: "長押しで停止・待機の終了ができます。ロック画面にも同じボタンが出ます。")
             KoeGuideRow(symbol: "lock.open", title: "キーボードの追加とフルアクセス",
-                        text: "下のボタンで設定アプリを開き、「キーボード」で KoeStyle と「フルアクセスを許可」をオン。フルアクセスは結果を入力欄に入れるのに使います。")
+                        text: "下のボタンで設定アプリを開き、「キーボード」で KoeStyle と「フルアクセスを許可」をオンにします。フルアクセスは、文字にした結果を入力欄に入れるのに使います。")
             Button {
                 if let url = URL(string: UIApplication.openSettingsURLString) {
                     UIApplication.shared.open(url)
