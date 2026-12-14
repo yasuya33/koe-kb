@@ -142,3 +142,39 @@ final class KoeHistory: ObservableObject {
         }
     }
 }
+
+/// 履歴の「形を変える」「やり直す」の進み具合。全文の画面ではなくここで持つので、ほかの画面に移っても処理は続き、
+/// 戻ったときも進み具合と結果が見える（同じ記録を二重に始めない）。KoeStyle を裏に回したときは、少しだけ（約 30 秒）動き続ける時間をもらい、
+/// 裏で終わったら通知で知らせる
+@MainActor
+final class KoeJobs: ObservableObject {
+    static let shared = KoeJobs()
+
+    /// 進行中の案内（記録の ID ごと）
+    @Published private(set) var working: [UUID: String] = [:]
+    /// 最後にできなかったときの案内（次に始めたら消える）
+    @Published private(set) var failures: [UUID: String] = [:]
+
+    private init() {}
+
+    /// work は、できたら nil を、できなければ画面に出す案内を返す。done は裏で終わったときに通知する文
+    func start(_ id: UUID, message: String, done: String, work: @escaping @MainActor @Sendable () async -> String?) {
+        guard working[id] == nil else { return }
+        working[id] = message
+        failures[id] = nil
+        let bg = BackgroundTaskBox()
+        bg.id = UIApplication.shared.beginBackgroundTask(withName: "koe-reshape") {
+            // メインスレッドで呼ばれる。すぐ返さないと iOS にアプリごと終了させられる
+            MainActor.assumeIsolated { bg.end() }
+        }
+        Task {
+            let failure = await work()
+            self.working[id] = nil
+            self.failures[id] = failure
+            if UIApplication.shared.applicationState != .active {
+                KoeRecorder.shared.notify(title: "KoeStyle", body: failure ?? done)
+            }
+            bg.end()
+        }
+    }
+}

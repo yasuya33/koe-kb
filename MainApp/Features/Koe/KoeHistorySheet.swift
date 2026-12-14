@@ -131,6 +131,7 @@ struct KoeHistorySheet: View {
 
 private struct KoeHistoryRow: View {
     let entry: KoeEntry
+    @ObservedObject private var jobs = KoeJobs.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -138,10 +139,21 @@ private struct KoeHistoryRow: View {
                 .font(.body)
                 .foregroundStyle(entry.audio != nil ? KoeTheme.recording : KoeTheme.textPrimary)
                 .lineLimit(2)
-            Text(entry.meta)
-                .font(.caption)
-                .foregroundStyle(KoeTheme.textTertiary)
-                .lineLimit(1)
+            if let working = jobs.working[entry.id] {
+                // 形を変えている途中（全文の画面を離れても続いている）
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini).tint(KoeTheme.processing)
+                    Text(working)
+                        .font(.caption)
+                        .foregroundStyle(KoeTheme.processing)
+                        .lineLimit(1)
+                }
+            } else {
+                Text(entry.meta)
+                    .font(.caption)
+                    .foregroundStyle(KoeTheme.textTertiary)
+                    .lineLimit(1)
+            }
         }
         .padding(.vertical, 4)
     }
@@ -151,12 +163,14 @@ private struct KoeHistoryRow: View {
 private struct KoeEntryDetail: View {
     let id: UUID
     @ObservedObject private var history = KoeHistory.shared
+    @ObservedObject private var jobs = KoeJobs.shared
     @State private var modes: [KoeSettings.Mode] = []
-    @State private var working: String?   // PC に頼んでいる最中の案内（形を変える・送り直す）
-    @State private var failure: String?
     @State private var copied = false
 
     private var entry: KoeEntry? { history.items.first { $0.id == id } }
+    /// 形を変えている・やり直している最中の案内（KoeJobs が持つので、画面を離れて戻っても見える）
+    private var working: String? { jobs.working[id] }
+    private var failure: String? { jobs.failures[id] }
 
     var body: some View {
         Group {
@@ -290,15 +304,14 @@ private struct KoeEntryDetail: View {
     private func unsentBar(_ e: KoeEntry, audio: URL) -> some View {
         HStack(spacing: 10) {
             Button {
-                working = "文字起こしをやり直しています…（長い録音は数分かかります）"
-                failure = nil
-                Task {
+                KoeJobs.shared.start(e.id, message: "文字起こしをやり直しています…（長い録音は数分かかります。ほかの画面に移っても続きます）",
+                                     done: "文字起こしができました") {
                     do {
                         try await KoeRecorder.shared.resend(e)
+                        return nil
                     } catch {
-                        failure = "まだ文字起こしできませんでした: \(error.localizedDescription)"
+                        return "まだ文字起こしできませんでした: \(error.localizedDescription)"
                     }
-                    working = nil
                 }
             } label: {
                 Label("やり直す", systemImage: "arrow.clockwise")
@@ -327,30 +340,30 @@ private struct KoeEntryDetail: View {
     private func restyle(_ e: KoeEntry, _ m: KoeSettings.Mode) {
         guard #available(iOS 26, *), let style = KoeMinutes.Style(rawValue: m.id) else { return }
         let source = e.raw ?? e.text
-        working = "「\(style.name)」にしています…（長い話は数分かかります。画面を開いたままにしてください）"
-        failure = nil
-        Task {
-            if let text = await KoeMinutes.make(from: source, style: style) {
-                history.update(e.id, text: text, mode: style.name, raw: source)
-            } else {
-                failure = "「\(style.name)」にできませんでした。Apple Intelligence がオンか確かめて、画面を開いたままもう一度試してください"
+        let id = e.id
+        // KoeJobs で動かすので、ほかの画面に移っても止まらない（KoeStyle を閉じると、少しして止まることがある）
+        KoeJobs.shared.start(id, message: "「\(style.name)」にしています…（長い話は数分かかります。ほかの画面に移っても続きます）",
+                             done: "「\(style.name)」ができました") {
+            guard let text = await KoeMinutes.make(from: source, style: style) else {
+                return "「\(style.name)」にできませんでした。Apple Intelligence がオンか確かめて、KoeStyle を開いたままもう一度試してください"
             }
-            working = nil
+            KoeHistory.shared.update(id, text: text, mode: style.name, raw: source)
+            return nil
         }
     }
 
     private func reformat(_ e: KoeEntry, _ m: KoeSettings.Mode) {
         guard let sid = e.serverID else { return }
-        working = "PC で「\(m.name)」に整えています…（長い会議は数分かかります）"
-        failure = nil
-        Task {
+        let id = e.id
+        KoeJobs.shared.start(id, message: "PC で「\(m.name)」に整えています…（長い会議は数分かかります。ほかの画面に移っても続きます）",
+                             done: "「\(m.name)」ができました") {
             do {
                 let r = try await KoeSettings.reformat(id: sid, mode: m.id)
-                history.update(e.id, text: r.text, mode: r.mode)
+                KoeHistory.shared.update(id, text: r.text, mode: r.mode)
+                return nil
             } catch {
-                failure = "形を変えられませんでした。PC の koe-desk と Tailscale がオンか確認してください"
+                return "形を変えられませんでした。PC の koe-desk と Tailscale がオンか確認してください"
             }
-            working = nil
         }
     }
 }
