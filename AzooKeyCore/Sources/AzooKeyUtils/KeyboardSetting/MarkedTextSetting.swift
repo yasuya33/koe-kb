@@ -30,7 +30,7 @@ public struct MarkedTextSettingKey: KeyboardSettingKey {
 
     public static let title: LocalizedStringKey = "入力中のテキストを保護 (試験版)"
     public static let explanation: LocalizedStringKey = "入力中のテキストを保護し、Webアプリなどでの入力において挙動を安定させます。\n試験的機能のため、仕様の変更、不具合などが発生する可能性があります。"
-    public static let defaultValue: Value = .disabled
+    public static let defaultValue: Value = .enabled  // koe: 純正と同じく、入力中の文字を下線付きで出し、候補から選んで確定する（元は .disabled）
     public static let key: String = "marked_text_setting_beta"
 }
 

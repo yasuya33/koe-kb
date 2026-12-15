@@ -22,6 +22,15 @@ enum AppLaunchTasks {
            UseShiftKey.get() == nil {
             UseShiftKey.value = true
         }
+
+        // koe: 1.1 純正のキーボードに合わせる（一度だけ）。ライブ変換をオフに戻し、入力中の文字を下線付き（純正と同じ）にする。
+        // あとで設定の「キーボード」でライブ変換を入れ直した人の選択は、2 回目からは変えない
+        let koeNativeInputKey = "koe.nativeInput.v1_1"
+        if !SharedStore.userDefaults.bool(forKey: koeNativeInputKey) {
+            LiveConversionInputMode.value = false
+            MarkedTextSettingKey.value = .enabled
+            SharedStore.userDefaults.set(true, forKey: koeNativeInputKey)
+        }
     }
 
     @MainActor

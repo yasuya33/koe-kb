@@ -6,7 +6,7 @@ struct UnifiedEnterKeyModel<Extension: ApplicationSpecificKeyboardViewExtension>
     // Qwertyでは小さめの文字、Flickでは既定サイズを使う。nilの場合はデフォルトサイズ。
     private let textSize: Design.Fonts.LabelFontSizeStrategy
 
-    init(textSize: Design.Fonts.LabelFontSizeStrategy = .small) {
+    init(textSize: Design.Fonts.LabelFontSizeStrategy = .large) {  // koe: 純正はローマ字でも「改行」「確定」が約 17pt（元は .small。2 文字以上の上限を 17 にしたので合わせる）
         self.textSize = textSize
     }
 

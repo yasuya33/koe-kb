@@ -39,6 +39,7 @@
 - **1.1:** キーボードを追加するまで、見出しの下に「キーボードを追加しましょう」のカード（`KoeKeyboardSetup.swift`）。押すと 3 つの手順のガイド（1 声を文字にしてみる＝履歴が 1 件以上 / 2 キーボードに追加＝`SharedStore.checkKeyboardActivation` / 3 フルアクセス＝キーボードがフルアクセスありで開かれたときに App Group へ書く `koe.keyboardFullAccess`）。設定アプリから戻って追加済みならガイドは閉じ、カードも消える。ストア版は下に「高精度・広告なしのプラン」の入口があり、プランの画面（`KoePlansView.swift`）でクラウドと広告なしを並べて買える（値段は `Product.displayPrice`。設定シートのプランの欄もそのまま残す）。
 - アイコン（`MainApp/Resources/azooKey.icon`）は 1.1 で手書きの「生成りと黒・ペンで重ね描き」に変えた（地 #F4F1EA、黒い縦線と シアン #0080B8 の声の弧、紙のざらつき。ガラスと半透明はオフ）。ホームの見出しのマーク（`KoeStyleMark`）も同じ絵。
 - 通知のアイコンは本体のアイコン（`MainApp/Resources/azooKey.icon`。中身は KoeStyle）。個人版で azooKey のアイコンが出るのは、同じ ID で前に入れていた azooKey のアイコンを iOS が覚えているため（iPhone の再起動で直ることが多い）。ストア版は ID が違うので起きない。
+- キーボードの見た目は iOS 26 の純正に寄せている（キーの色・角・影なし・改行の ↵・高さ 0.9 倍・左の列）。**1.1:** キーのすき間を約 6pt に狭めてキーを広く高く（`Design.swift` の `keyViewWidth`・`verticalSpacing`）、キーの文字は 1 文字 23pt・2 文字以上 17pt を上限にし、純正と同じく「文字の大きさ」（Dynamic Type）では大きくしない。入力中の文字は純正と同じ下線付き（azooKey の「入力中のテキストを保護」を既定でオン）で、ライブ変換はオフ。1.1 を初めて開いたときに一度だけ、ライブ変換をオフ・下線付きに戻す（`AppLaunchTasks`、`koe.nativeInput.v1_1`）。
 
 ## 個人版とストア版（同じコードから 2 種類）
 - **個人版**（今までどおり、Sideloadly で入れる）: `build-ipa.yml`。`Config/Store.xcconfig` は読まない。

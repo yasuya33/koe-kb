@@ -61,7 +61,8 @@ public struct TabDependentDesign {
         let coefficient: CGFloat
         switch orientation {
         case .vertical:
-            coefficient = 5 / (5.1 + horizontalKeyCountForSizing / 10)
+            // koe: iOS 26 の純正に合わせてキーを少し広く・すき間を狭く（元は 5 / (5.1 + n / 10)。393pt 幅でフリックのキー 70→72.5pt、すき間 8.4→6pt）
+            coefficient = 5 / (5.0 + horizontalKeyCountForSizing / 12)
         case .horizontal:
             coefficient = 10 / (10.2 + horizontalKeyCountForSizing * 0.28)
         }
@@ -91,7 +92,7 @@ public struct TabDependentDesign {
     var verticalSpacing: CGFloat {
         let spacing = switch orientation {
         case .vertical:
-            interfaceWidth / 50
+            interfaceWidth / 64  // koe: 純正の上下のすき間（約 6pt）に合わせる。元は / 50（約 8pt）で、その分キーが低かった
         case .horizontal:
             interfaceWidth / 107
         }
@@ -260,10 +261,11 @@ public enum Design {
         }
 
         @MainActor public func iconFontSize(keyViewFontSizePreference: CGFloat) -> CGFloat {
+            // koe: 純正のキーボードは「文字の大きさ」（Dynamic Type）で大きくならないので、ここでも固定にする
             if keyViewFontSizePreference != -1 {
-                return UIFontMetrics.default.scaledValue(for: keyViewFontSizePreference)
+                return keyViewFontSizePreference
             }
-            return UIFontMetrics.default.scaledValue(for: 20)
+            return 20
         }
 
         @MainActor func iconImageFont(keyViewFontSizePreference: CGFloat, theme: ThemeData<some ApplicationSpecificTheme>) -> Font {
@@ -327,7 +329,7 @@ public enum Design {
             var mid = 0
             while lowerBound < upperBound {
                 mid = (lowerBound + upperBound + 1) / 2
-                let size = UIFontMetrics.default.scaledValue(for: CGFloat(mid))
+                let size = CGFloat(mid)  // koe: Dynamic Type で大きくしない（純正と同じ）
                 let font = UIFont.systemFont(ofSize: size, weight: .regular)
                 let title_size = text.size(withAttributes: [.font: font])
                 if title_size.width < width * 0.95 {
@@ -336,8 +338,7 @@ public enum Design {
                     upperBound = mid - 1
                 }
             }
-            let size = UIFontMetrics.default.scaledValue(for: CGFloat(lowerBound))
-            return size
+            return CGFloat(lowerBound)
         }
 
         @MainActor func keyLabelFont(text: String, width: CGFloat, fontSize: LabelFontSizeStrategy, userDecidedSize: CGFloat, theme: ThemeData<some ApplicationSpecificTheme>) -> Font {
@@ -349,10 +350,11 @@ public enum Design {
             if userDecidedSize != -1 {
                 return .system(size: userDecidedSize * fontSize.scale, weight: theme.textFont.weight, design: .default)
             }
+            // koe: 純正のキーの文字に合わせて少し小さく（元は 1 文字 25・2 文字以上 22）。2 文字以上は「確定」「☆123」などの純正の約 17pt
             let maxFontSize = if text.count == 1 {
-                Int(25 * fontSize.scale)
+                Int(23 * fontSize.scale)
             } else {
-                Int(22 * fontSize.scale)
+                Int(17 * fontSize.scale)
             }
             let size = self.getMaximumFontSize(for: text, width: width, maxFontSize: maxFontSize)
             return Font.system(size: size, weight: theme.textFont.weight, design: .default)
