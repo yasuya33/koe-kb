@@ -18,6 +18,10 @@ on:
         description: "使う Mac（macos-26 が混んでいるときは macos-26-intel）"
         required: false
         default: "macos-26"
+      revoke_dev_cert_window:
+        description: "Intel の Mac で署名が止まるとき: 取り消す開発用の証明書が作られた時刻の範囲（例: 2026-12-15T00:15:00Z/2026-12-15T00:40:00Z）。ちょうど 1 枚のときだけ取り消す"
+        required: false
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -50,6 +54,14 @@ jobs:
         run: |
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
           chmod 600 "$RUNNER_TEMP/AuthKey.p8"
+      - name: 前の回が作った開発用の証明書を取り消す（revoke_dev_cert_window を入れたときだけ）
+        if: ${{ inputs.revoke_dev_cert_window != '' }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          WINDOW: ${{ inputs.revoke_dev_cert_window }}
+        run: python3 scripts/asc-revoke-dev-cert.py "${WINDOW%%/*}" "${WINDOW##*/}"
       - name: Archive して TestFlight へアップロード（Config/Store.xcconfig のストア版）
         env:
           APP_STORE_TEAM_ID: ${{ secrets.APP_STORE_TEAM_ID }}
