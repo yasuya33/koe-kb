@@ -3,7 +3,9 @@
 # Intel の Mac（macos-26-intel）は毎回同じ機械として扱われるため、前の回が作った証明書の秘密鍵が無く
 # 「Revoke certificate」で署名が止まる。そのときに release.yml の revoke_dev_cert_window から使う。
 # 使い方: ASC_KEY_PATH / ASC_KEY_ID / ASC_ISSUER_ID を環境に入れて
-#   scripts/asc-revoke-dev-cert.py 2026-12-15T00:15:00Z 2026-12-15T00:40:00Z
+#   scripts/asc-revoke-dev-cert.py 2026-12-15T00:05:00Z 2026-12-15T00:16:00Z
+# 範囲は証明書の開始時刻（notBefore）で見る。Apple は開始時刻を発行の 8〜10 分ほど前にするので、
+# 実行が始まった時刻の 10 分ほど前から、始まった時刻までを入れる（例: 00:17 開始の回 → 開始時刻 00:10）。
 # 公開リポジトリのログに残るので、証明書の名前や ID は出さない（種類と作られた時刻だけ）。
 # API キーで作られ（名前に Created via API）、範囲に入る開発用の証明書がちょうど 1 枚でなければ、何も取り消さずに止める。
 import base64
