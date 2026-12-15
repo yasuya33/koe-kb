@@ -878,13 +878,14 @@ struct KoeSettingsSheet: View {
 
     /// よくある質問の 1 行。開くと答えと、必要ならその場で試せるボタン
     private func faq<Extra: View>(_ question: String, _ answer: String, @ViewBuilder extra: () -> Extra) -> some View {
-        DisclosureGroup {
+        let more = extra()
+        return DisclosureGroup {
             Text(answer)
                 .font(.footnote)
                 .foregroundStyle(KoeTheme.textSecondary)
                 .padding(.vertical, 2)
                 .listRowBackground(KoeTheme.surface)
-            extra()
+            more
         } label: {
             Text(question).foregroundStyle(KoeTheme.textPrimary)
         }
