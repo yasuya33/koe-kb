@@ -22,6 +22,11 @@ on:
         description: "Intel の Mac で署名が止まるとき: 取り消す開発用の証明書が作られた時刻の範囲（例: 2026-12-15T00:15:00Z/2026-12-15T00:40:00Z）。ちょうど 1 枚のときだけ取り消す"
         required: false
         default: ""
+      cleanup_old_ci_dev_certs:
+        description: "GitHub の Mac が前に作って溜まった開発用の証明書（名前に Created via API）を、始める前に全部取り消す（上限に達したとき）"
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -48,6 +53,8 @@ jobs:
           for v in APP_STORE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
             if [ -z "${!v}" ]; then echo "Secrets の $v が未設定です"; exit 1; fi
           done
+      - name: 始めた時刻を覚える（この回が作る開発用の証明書を最後に片付けるため）
+        run: echo "RUN_STARTED=$(date -u -v-15M +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - name: API キーを一時ファイルに書く
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -62,6 +69,13 @@ jobs:
           ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
           WINDOW: ${{ inputs.revoke_dev_cert_window }}
         run: python3 scripts/asc-revoke-dev-cert.py "${WINDOW%%/*}" "${WINDOW##*/}"
+      - name: 前に溜まった開発用の証明書を取り消す（cleanup_old_ci_dev_certs を選んだときだけ）
+        if: ${{ inputs.cleanup_old_ci_dev_certs }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+        run: python3 scripts/asc-revoke-dev-cert.py ci-old
       - name: Archive して TestFlight へアップロード（Config/Store.xcconfig のストア版）
         env:
           APP_STORE_TEAM_ID: ${{ secrets.APP_STORE_TEAM_ID }}
@@ -75,6 +89,18 @@ jobs:
         run: |
           scripts/app-store-release.sh --build-number ${{ github.run_number }} \
             --marketing-version "${{ inputs.marketing_version || '1.0.0' }}" --output-dir build/app-store
+      # GitHub の Mac は使い捨てで、自動署名が作った開発用の証明書の鍵は Mac と一緒に消える。
+      # 残すと Apple の上限まで溜まり、Intel の Mac では次の回の署名も止めるので、成否にかかわらずこの回の分を取り消す
+      - name: この回が作った開発用の証明書を取り消す
+        if: always()
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+        run: |
+          if [ -s "$ASC_KEY_PATH" ] && [ -n "${RUN_STARTED:-}" ]; then
+            python3 scripts/asc-revoke-dev-cert.py since "$RUN_STARTED" || echo "::warning::この回の開発用の証明書を片付けられませんでした"
+          fi
       - name: API キーを消す
         if: always()
         run: rm -f "$RUNNER_TEMP/AuthKey.p8"

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-# koe-kb: GitHub の Mac が自動署名のために作った開発用の証明書を、作られた時刻の範囲で 1 枚だけ取り消す。
-# Intel の Mac（macos-26-intel）は毎回同じ機械として扱われるため、前の回が作った証明書の秘密鍵が無く
-# 「Revoke certificate」で署名が止まる。そのときに release.yml の revoke_dev_cert_window から使う。
+# koe-kb: GitHub の Mac が自動署名のために作った開発用の証明書（名前に Created via API）を取り消す。
+# GitHub の Mac は使い捨てで、証明書の鍵は Mac と一緒に消えるので、残しても二度と使えず、Apple の上限まで溜まる。
+# Intel の Mac（macos-26-intel）は毎回同じ機械として扱われ、前の回の証明書が残っていると「Revoke certificate」で署名が止まる。
+# release.yml が、毎回の最後に since でこの回の分を、cleanup_old_ci_dev_certs を選んだときに ci-old で溜まった分を取り消す。
 # 使い方: ASC_KEY_PATH / ASC_KEY_ID / ASC_ISSUER_ID を環境に入れて
 #   scripts/asc-revoke-dev-cert.py 2026-12-15T00:05:00Z 2026-12-15T00:16:00Z
 # 範囲は証明書の開始時刻（notBefore）で見る。Apple は開始時刻を発行の 8〜10 分ほど前にするので、
@@ -52,7 +53,17 @@ def parse(s: str) -> datetime.datetime:
 
 
 def main() -> int:
-    lo, hi = parse(sys.argv[1]), parse(sys.argv[2])
+    # 使い方は 3 つ（どれも「名前に Created via API」の開発用の証明書だけが対象。Xcode で作ったものと配布用には触らない）:
+    #   LO HI         開始時刻が LO〜HI の 1 枚だけ（ちょうど 1 枚でなければ止める）
+    #   since T       開始時刻が T 以降のものを全部（この回が作った分の片付け。3 枚以上なら止める）
+    #   ci-old        API で作られた開発用の証明書を全部（GitHub の Mac が溜めた分の片付け）
+    args = sys.argv[1:]
+    if args[:1] == ["since"]:
+        mode, lo, hi = "since", parse(args[1]), None
+    elif args[:1] == ["ci-old"]:
+        mode, lo, hi = "ci-old", None, None
+    else:
+        mode, lo, hi = "window", parse(args[0]), parse(args[1])
     auth = {"Authorization": "Bearer " + token()}
 
     def api(method: str, path: str):
@@ -73,16 +84,25 @@ def main() -> int:
                              input=der, capture_output=True, check=True).stdout.decode()
         start = datetime.datetime.strptime(out.strip().split("=", 1)[1], "%b %d %H:%M:%S %Y %Z").replace(tzinfo=datetime.timezone.utc)
         via_api = "Created via API" in (a.get("name") or "")
-        hit = via_api and lo <= start <= hi
+        if mode == "window":
+            hit = via_api and lo <= start <= hi
+        elif mode == "since":
+            hit = via_api and start >= lo
+        else:
+            hit = via_api
         print(f'{a["certificateType"]:<16} 開始 {start:%Y-%m-%d %H:%M:%S}Z 期限 {parse(a["expirationDate"]):%Y-%m-%d %H:%M}Z'
-              f' {"API で作成" if via_api else "Xcode などで作成"}{"  ← 範囲内" if hit else ""}')
+              f' {"API で作成" if via_api else "Xcode などで作成"}{"  ← 取り消す" if hit else ""}')
         if hit:
             hits.append(c)
-    if len(hits) != 1:
+    if mode == "window" and len(hits) != 1:
         print(f"範囲に入る開発用の証明書が {len(hits)} 枚でした。何も取り消さずに止めます")
         return 1
-    api("DELETE", "/v1/certificates/" + hits[0]["id"])
-    print("範囲内の開発用の証明書を 1 枚取り消しました")
+    if mode == "since" and len(hits) > 2:
+        print(f"この回の分にしては多い（{len(hits)} 枚）ので、何も取り消さずに止めます")
+        return 1
+    for c in hits:
+        api("DELETE", "/v1/certificates/" + c["id"])
+    print(f"開発用の証明書を {len(hits)} 枚取り消しました")
     return 0
 
 
