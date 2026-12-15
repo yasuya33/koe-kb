@@ -7,12 +7,17 @@ on:
   push:
     branches: ['store/**']
     paths-ignore: ['**.md', 'docs/**']
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "ビルドする Mac（Apple Silicon が空かないときは macos-26-intel。署名しないので証明書は使わない）"
+        required: false
+        default: "macos-26"
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 90
     env:
       XCCONFIG: Config/Store.xcconfig
