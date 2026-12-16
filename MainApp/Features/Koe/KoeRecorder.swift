@@ -252,7 +252,15 @@ final class KoeRecorder: ObservableObject {
     /// キーボードで選んだモードにする（「声」タブのモードも変わる）
     func setModeFromKeyboard(_ id: String) {
         guard !id.isEmpty, id != KoeSettings.mode else { return }
+        #if KOE_STORE
+        // 一覧に無い ID（壊れた値・ほかから差し込まれた値）では切り替えない
+        guard let name = (KoeSettings.cachedModes + KoeSettings.deviceModes).first(where: { $0.id == id })?.name else {
+            log("知らないモードが届いたので、切り替えなかった")
+            return
+        }
+        #else
         let name = KoeSettings.cachedModes.first { $0.id == id }?.name ?? id
+        #endif
         KoeSettings.setMode(id: id, name: name)
         NotificationCenter.default.post(name: .koeModeChanged, object: nil)
         log("キーボードでモードを「\(name)」に")

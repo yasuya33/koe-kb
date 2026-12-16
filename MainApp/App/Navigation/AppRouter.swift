@@ -34,7 +34,13 @@ final class AppRouter: ObservableObject {
                 KoeHostReturn.shared.start()
                 #endif
                 Task { @MainActor in
-                    #if !KOE_STORE
+                    #if KOE_STORE
+                    // ほかのアプリやウェブのリンクが同じ URL を開いても録音しない。キーボードが App Group に書いた時刻が新しいときだけ（1 回限り）
+                    guard await Self.openedByKeyboard() else {
+                        KoeRecorder.shared.log("キーボード以外から録音の URL が開かれたので、録音しなかった")
+                        return
+                    }
+                    #else
                     if let token, !token.isEmpty { KoeSettings.keyboardToken = token }  // キーボード用の窓口の合言葉
                     #endif
                     KoeLocalServer.shared.start()
@@ -57,4 +63,20 @@ final class AppRouter: ObservableObject {
 
         importedFileURL = url
     }
+
+    #if KOE_STORE
+    /// キーボードがマイクで本体を開いた直後か。App Group の値はほかの処理から少し遅れて見えるので、少し待ちながら確かめる
+    private static func openedByKeyboard() async -> Bool {
+        for _ in 0..<10 {
+            let at = KoeKeys.defaults.double(forKey: KoeKeys.openReqAt)
+            let age = Date().timeIntervalSince1970 - at
+            if at > 0, age >= -5, age < 30 {
+                KoeKeys.defaults.set(0, forKey: KoeKeys.openReqAt)  // 1 回だけ使う
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+    #endif
 }

@@ -44,7 +44,56 @@ const MESSAGES = {
   day: "今日はたくさん使われたので、明日まで端末内で文字起こししています",
   subscription: "サブスクを確認できなかったので、端末内で文字起こししています",
   chat: "今月はたくさん使われたので、端末内で整形しています",
+  chatDay: "今日はたくさん使われたので、明日まで端末内で整形しています",
+  busy: "短い時間にたくさん送られたので、今回は端末内で処理しています。少し待ってからもう一度お試しください",
 };
+
+// 守り（費用の歯止め）。値は wrangler.toml の [vars] で変えられる。無ければここの既定
+//   COST_LIMIT_USD / DAY_COST_LIMIT_USD: 1 人あたりの月・日の OpenAI の費用（ドル。OpenAI が返す使用量から数える）。
+//     秒数や回数の上限をすり抜ける使い方（低いビットレートの長い音声、長い指示を何千回も）でも、費用で止まる。
+//   DAY_CHAT_LIMIT: 1 人あたりの日の整形・要約の回数。
+//   SANDBOX_*: TestFlight・審査（Sandbox の無料の購入）の人の上限。審査で試すには足りる量にしてある。
+//   価格（1M トークンあたりのドル）: PRICE_AUDIO_IN / PRICE_TRANSCRIBE_TEXT_IN / PRICE_TRANSCRIBE_OUT / PRICE_CHAT_IN / PRICE_CHAT_OUT
+const DEFAULTS = {
+  MONTH_SECONDS: 108000, DAY_SECONDS: 14400, FILE_LIMIT: 10000, CHAT_LIMIT: 5000, DAY_CHAT_LIMIT: 500,
+  COST_LIMIT_USD: 6, DAY_COST_LIMIT_USD: 1,
+  SANDBOX_MONTH_SECONDS: 7200, SANDBOX_FILE_LIMIT: 300, SANDBOX_CHAT_LIMIT: 300, SANDBOX_COST_LIMIT_USD: 0.5,
+  PRICE_AUDIO_IN: 3, PRICE_TRANSCRIBE_TEXT_IN: 1.25, PRICE_TRANSCRIBE_OUT: 5, PRICE_CHAT_IN: 0.15, PRICE_CHAT_OUT: 0.6,
+};
+const num = (env, k) => {
+  const v = Number(env[k]);
+  return Number.isFinite(v) && env[k] !== undefined && env[k] !== "" ? v : DEFAULTS[k];
+};
+
+/** その人の上限。Sandbox（TestFlight・審査の無料の購入）は小さくする */
+function limitsFor(env, sandbox) {
+  const l = {
+    month: num(env, "MONTH_SECONDS"), day: num(env, "DAY_SECONDS"), files: num(env, "FILE_LIMIT"),
+    chats: num(env, "CHAT_LIMIT"), dayChats: num(env, "DAY_CHAT_LIMIT"),
+    cost: num(env, "COST_LIMIT_USD") * 1e6, dayCost: num(env, "DAY_COST_LIMIT_USD") * 1e6, // 100 万分の 1 ドル単位
+  };
+  if (sandbox) {
+    l.month = Math.min(l.month, num(env, "SANDBOX_MONTH_SECONDS"));
+    l.files = Math.min(l.files, num(env, "SANDBOX_FILE_LIMIT"));
+    l.chats = Math.min(l.chats, num(env, "SANDBOX_CHAT_LIMIT"));
+    l.cost = Math.min(l.cost, num(env, "SANDBOX_COST_LIMIT_USD") * 1e6);
+  }
+  return l;
+}
+
+/** 費用（100 万分の 1 ドル）。tokens は 100 万あたりのドル × トークン数 */
+const priced = (env, pairs) => pairs.reduce((s, [k, n]) => s + num(env, k) * Math.max(0, Number(n) || 0), 0);
+
+/** Cloudflare の Rate Limiting（wrangler.toml の [[ratelimits]]）。無ければ何もしない。壊れていても止めない */
+async function tooFast(limiter, key) {
+  if (!limiter || typeof limiter.limit !== "function" || !key) return false;
+  try {
+    const { success } = await limiter.limit({ key });
+    return !success;
+  } catch {
+    return false;
+  }
+}
 const DAY_MS = 86400000;
 
 export default makeWorker({ jwsRootSha256: APPLE_ROOT_G3_SHA256, attestRootPem: APP_ATTEST_ROOT_PEM });
@@ -82,6 +131,10 @@ async function handle(req, env, trust) {
   const now = Date.now();
   const kv = env.KOE_USAGE;
 
+  // 1 つの接続元からの連打（鍵の登録・偽の要求の山）は、KV や署名の確認の前に断る
+  if (path !== "/stats" && (await tooFast(env.IP_LIMITER, req.headers.get("cf-connecting-ip"))))
+    return json({ fallback: "busy", message: MESSAGES.busy }, 429);
+
   if (path === "/challenge" && req.method === "GET") return json({ challenge: await makeChallenge(env, now) });
 
   if (path === "/attest" && req.method === "POST") {
@@ -106,26 +159,36 @@ async function handle(req, env, trust) {
   const method = { "/transcribe": "POST", "/chat": "POST", "/usage": "GET" }[path];
   if (!method || req.method !== method) return json({ error: "not found" }, 404);
   if (Number(req.headers.get("content-length") || 0) > 26 * 1024 * 1024) return json({ error: "too large" }, 413);
+  // 本文（最大 26 MB）を受け取る前に、登録済みの鍵かを確かめる（偽の大きな要求で手間をかけさせない）
+  const stored = await attestGuard(() => loadKey(req, env));
   const body = new Uint8Array(await req.arrayBuffer());
   if (body.length > 26 * 1024 * 1024) return json({ error: "too large" }, 413); // OpenAI が受けるのは 25 MB まで
 
-  await attestGuard(() => checkAssertion(req, env, path, body));
+  await attestGuard(() => checkAssertion(req, env, path, body, stored));
   const tx = await verifyTransaction(req.headers.get("x-koe-jws") || "", env, trust.jwsRootSha256, now);
   if (!tx) return json({ fallback: "subscription", message: MESSAGES.subscription }, 403);
 
   const id = await hmacHex(env.ID_SALT, `id:${tx.originalTransactionId}`);
+  // 1 人（1 つのサブスク）からの連打。KV は書き込みが遅れて届くので、同時にたくさん送って上限を越えるのをここで抑える
+  if (path !== "/usage" && (await tooFast(env.USER_LIMITER, id))) return json({ fallback: "busy", message: MESSAGES.busy }, 429);
+
+  const lim = limitsFor(env, tx.environment === "Sandbox");
   const { month, day } = jst(now);
   const mKey = `m:${month}:${id}`;
   const dKey = `d:${day}:${id}`;
-  const m = { s: 0, f: 0, c: 0, ...JSON.parse((await kv.get(mKey)) || "{}") };
-  const d = Number((await kv.get(dKey)) || 0);
-  const monthLimit = Number(env.MONTH_SECONDS || 108000); // 30 時間
-  const dayLimit = Number(env.DAY_SECONDS || 14400); // 4 時間
-  const over = m.s >= monthLimit || m.f >= Number(env.FILE_LIMIT || 10000) ? "month" : d >= dayLimit ? "day" : null;
+  const m = { s: 0, f: 0, c: 0, u: 0, ...JSON.parse((await kv.get(mKey)) || "{}") };
+  const dRaw = (await kv.get(dKey)) || "0";
+  const d = dRaw.startsWith("{") ? { s: 0, c: 0, u: 0, ...JSON.parse(dRaw) } : { s: Number(dRaw) || 0, c: 0, u: 0 }; // 前の形は秒数だけ
+  const monthOver = m.s >= lim.month || m.f >= lim.files || m.u >= lim.cost;
+  const over = monthOver ? "month" : d.s >= lim.day || d.u >= lim.dayCost ? "day" : null;
   // 分布を見るため 1 年余り残す。書けなくても（KV の混雑など）、料金のかかった結果は返す
-  const saveMonth = () => kv.put(mKey, JSON.stringify(m), { metadata: { s: m.s }, expirationTtl: 400 * 86400 }).catch((e) => console.log("kv", e?.message));
+  const save = () =>
+    Promise.all([
+      kv.put(mKey, JSON.stringify(m), { metadata: { s: m.s, u: Math.round(m.u) }, expirationTtl: 400 * 86400 }),
+      kv.put(dKey, JSON.stringify(d), { expirationTtl: 3 * 86400 }),
+    ]).catch((e) => console.log("kv", e?.message));
 
-  if (path === "/usage") return json({ month: m.s, day: d, fallback: over, message: over ? MESSAGES[over] : null });
+  if (path === "/usage") return json({ month: m.s, day: d.s, fallback: over, message: over ? MESSAGES[over] : null });
 
   if (path === "/transcribe") {
     if (over) return json({ fallback: over, message: MESSAGES[over] });
@@ -147,21 +210,35 @@ async function handle(req, env, trust) {
       body: form,
     });
     if (!r.ok) return json({ error: "upstream", status: r.status }, 502);
-    const { text } = await r.json();
-    m.s += seconds;
+    const { text, usage } = await r.json();
+    // 費用は OpenAI が返す使用量で数える（低いビットレートの長い音声も、実際にかかった分で数える）。無ければ 1 分 0.003 ドルで見積もる
+    const counted = usage?.type === "duration" ? Math.max(seconds, Math.ceil(Number(usage.seconds) || 0)) : seconds;
+    const tokenCost = usage?.type === "tokens"
+      ? priced(env, [
+          ["PRICE_AUDIO_IN", usage.input_token_details?.audio_tokens ?? usage.input_tokens],
+          ["PRICE_TRANSCRIBE_TEXT_IN", usage.input_token_details?.text_tokens],
+          ["PRICE_TRANSCRIBE_OUT", usage.output_tokens],
+        ])
+      : 0;
+    const cost = Math.max(tokenCost, counted * 50);
+    m.s += counted;
     m.f += 1;
-    await saveMonth();
-    await kv.put(dKey, String(d + seconds), { expirationTtl: 3 * 86400 }).catch((e) => console.log("kv", e?.message));
+    m.u += cost;
+    d.s += counted;
+    d.u += cost;
+    await save();
     return json({ text: text || "" });
   }
 
-  // /chat: 整形・要約は安いので、秒数の上限では止めない（回数の上限だけ）
-  if (m.c >= Number(env.CHAT_LIMIT || 5000)) return json({ fallback: "chat", message: MESSAGES.chat });
+  // /chat: 整形・要約は安いので、秒数の上限では止めない（回数と費用の上限）
+  if (m.c >= lim.chats || m.u >= lim.cost) return json({ fallback: "chat", message: MESSAGES.chat });
+  if (d.c >= lim.dayChats || d.u >= lim.dayCost) return json({ fallback: "chatDay", message: MESSAGES.chatDay });
   let b;
   try { b = JSON.parse(new TextDecoder().decode(body)); } catch { return json({ error: "bad request" }, 400); }
   const { instructions, prompt, max_tokens } = b || {};
   if (typeof instructions !== "string" || typeof prompt !== "string") return json({ error: "bad request" }, 400);
   if (instructions.length + prompt.length > 20000) return json({ error: "too large" }, 413); // アプリは 8,000 字ずつ送る
+  if (!prompt.trim()) return json({ error: "bad request" }, 400); // 空の文で OpenAI を呼ばない
   const model = env.CHAT_MODEL || "gpt-4o-mini";
   const r = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
@@ -172,14 +249,20 @@ async function handle(req, env, trust) {
         { role: "system", content: instructions },
         { role: "user", content: prompt },
       ],
-      max_completion_tokens: Math.min(Number(max_tokens) || 1000, 4000),
+      max_completion_tokens: Math.max(1, Math.min(Math.floor(Number(max_tokens)) || 1000, 4000)),
       ...(model.startsWith("gpt-4") ? { temperature: 0.2 } : {}), // 推論モデルは temperature を受けない
     }),
   });
   if (!r.ok) return json({ error: "upstream", status: r.status }, 502);
   const data = await r.json();
+  // 使用量が無いときは、日本語 1 字を 1 トークンとして、出力は上限いっぱいと見積もる
+  const est = priced(env, [["PRICE_CHAT_IN", instructions.length + prompt.length], ["PRICE_CHAT_OUT", Math.min(Number(max_tokens) || 1000, 4000)]]);
+  const cost = data.usage ? priced(env, [["PRICE_CHAT_IN", data.usage.prompt_tokens], ["PRICE_CHAT_OUT", data.usage.completion_tokens]]) : est;
   m.c += 1;
-  await saveMonth();
+  m.u += cost;
+  d.c += 1;
+  d.u += cost;
+  await save();
   return json({ text: data.choices?.[0]?.message?.content || "" });
 }
 
@@ -193,10 +276,14 @@ function jst(now) {
 
 async function stats(kv, month) {
   const hours = [];
+  let micro = 0; // その月の OpenAI の費用の合計（見積もり。100 万分の 1 ドル）
   let cursor;
   do {
     const page = await kv.list({ prefix: `m:${month}:`, cursor });
-    for (const k of page.keys) hours.push((k.metadata?.s || 0) / 3600);
+    for (const k of page.keys) {
+      hours.push((k.metadata?.s || 0) / 3600);
+      micro += k.metadata?.u || 0;
+    }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
   hours.sort((a, b) => a - b);
@@ -205,7 +292,7 @@ async function stats(kv, month) {
   const buckets = {};
   edges.forEach((e, i) => (buckets[`${i ? edges[i - 1] : 0}-${e}h`] = hours.filter((h) => h >= (i ? edges[i - 1] : 0) && h < e).length));
   buckets["30h+"] = hours.filter((h) => h >= 30).length;
-  return { month, users: hours.length, p50: q(0.5), p90: q(0.9), p99: q(0.99), max: q(1), buckets };
+  return { month, users: hours.length, usd: Math.round(micro / 1e4) / 100, p50: q(0.5), p90: q(0.9), p99: q(0.99), max: q(1), buckets };
 }
 
 // MARK: StoreKit 2 の署名付きの取引（JWS）
@@ -294,13 +381,19 @@ export async function verifyAttestation(bytes, keyId, challenge, env, root, now)
   return spki;
 }
 
+/** 要求の鍵（X-Koe-Key）が登録済みなら、その公開鍵と回数を返す */
+async function loadKey(req, env) {
+  const keyId = req.headers.get("x-koe-key") || "";
+  const raw = keyId && keyId.length <= 100 ? await env.KOE_USAGE.get(`k:${keyId}`).catch(() => { throw new KVError(); }) : null;
+  const stored = JSON.parse(raw || "null");
+  if (!stored) throw new Fail(401, { error: "attest", why: "unknown key" });
+  return stored;
+}
+
 /** 要求ごとのアサーションを検証して、回数を進める（同じ要求の使い回しを弾く） */
-async function checkAssertion(req, env, path, body) {
+async function checkAssertion(req, env, path, body, stored) {
   const fail = (why) => { throw new Fail(401, { error: "attest", why }); };
   const keyId = req.headers.get("x-koe-key") || "";
-  const raw = keyId.length <= 100 ? await env.KOE_USAGE.get(`k:${keyId}`).catch(() => { throw new KVError(); }) : null;
-  const stored = JSON.parse(raw || "null");
-  if (!stored) fail("unknown key");
   let a;
   try { a = cbor(fromB64(req.headers.get("x-koe-assertion") || "")); } catch { fail("cbor"); }
   if (!(a?.signature instanceof Uint8Array) || !(a.authenticatorData instanceof Uint8Array) || a.authenticatorData.length < 37) fail("format");

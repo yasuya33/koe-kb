@@ -21,6 +21,7 @@ private enum KoeKeyboardKeys {
     static let toggleSeq = "koe.toggleSeq"  // ストア版: 録音 / 停止を押した回数（本体は増えた分だけ動く）
     static let level = "koe.level"        // ストア版: 録音中の声の大きさ（0〜7）
     static let fullAccess = "koe.keyboardFullAccess"  // フルアクセスありで開かれたことがある（本体のキーボード設定ガイドが読む）
+    static let openReqAt = "koe.openReqAt"  // ストア版: このキーボードがマイクで本体を開いた時刻（本体はこれが新しいときだけ URL で録音を始める）
 }
 
 /// 本体（KoeShared/KoeShared.swift の KoeDarwin）と同じ Darwin 通知の名前（頭は App Group の ID から作る。個人版は com.yasuya.koekb）
@@ -74,7 +75,11 @@ extension KeyboardViewController {
         }
         KoeKeyboardStore.sendToken()  // 窓口の合言葉を本体に渡しておく
         let alive = max(koeLastAlive, koeDefaults.double(forKey: KoeKeyboardKeys.sessionAlive))
-        guard now - alive < 2.5 else { return false }
+        guard now - alive < 2.5 else {
+            // 本体を URL で開く。本体は、この時刻が新しいときだけ録音を始める（ほかのアプリやウェブのリンクから録音させない）
+            koeDefaults.set(now, forKey: KoeKeyboardKeys.openReqAt)
+            return false
+        }
         // 録音を始めるときにも、上の段で選んだモードを本体に渡し直す（URL の mode=）
         if let m = URLComponents(string: scheme)?.queryItems?.first(where: { $0.name == "mode" })?.value, !m.isEmpty {
             KoeKeyboardStore.sendMode(m)

@@ -7,6 +7,12 @@ MONTH_SECONDS = "108000"     # 月（日本時間）にこれを超えたら、�
 DAY_SECONDS = "14400"        # 日（日本時間）にこれを超えたら、その日だけ端末内（4 時間）
 FILE_LIMIT = "10000"         # 月の文字起こしの回数の歯止め（超えたら月と同じ扱い）
 CHAT_LIMIT = "5000"          # 月の整形・要約の回数の歯止め
+DAY_CHAT_LIMIT = "500"       # 日の整形・要約の回数の歯止め
+COST_LIMIT_USD = "6"         # 1 人あたりの月の OpenAI の費用の歯止め（ドル。OpenAI が返す使用量で数える。30 時間の文字起こしで約 5.4 ドル）
+DAY_COST_LIMIT_USD = "1"     # 1 人あたりの日の費用の歯止め（ドル）
+SANDBOX_MONTH_SECONDS = "7200"   # TestFlight・審査（Sandbox の無料の購入）の人の月の秒数（2 時間）
+SANDBOX_CHAT_LIMIT = "300"       # 同じく月の整形・要約の回数
+SANDBOX_COST_LIMIT_USD = "0.5"   # 同じく月の費用（ドル）
 BUNDLE_ID = "com.koestyle"
 PRODUCT_IDS = "com.koestyle.cloud.monthly"  # クラウドのプランだけ（広告なしのプランでは使えない）
 TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
@@ -19,3 +25,16 @@ CHAT_MODEL = "gpt-4o-mini"
 [[kv_namespaces]]
 binding = "KOE_USAGE"
 id = "ここに KV の ID"
+
+# 連打の歯止め（Cloudflare の Rate Limiting。Wrangler 4.36 以降）。数は場所ごとのおおよそ。無くても中継は動く
+# 接続元（IP）ごと: 1 分に 120 回まで（鍵の登録・偽の要求の山を、KV や署名の確認の前に断る）
+[[ratelimits]]
+name = "IP_LIMITER"
+namespace_id = "7101"
+simple = { limit = 120, period = 60 }
+
+# 人（サブスク）ごと: 1 分に 30 回まで（同時にたくさん送って上限を越えるのを抑える。/usage は数えない）
+[[ratelimits]]
+name = "USER_LIMITER"
+namespace_id = "7102"
+simple = { limit = 30, period = 60 }
