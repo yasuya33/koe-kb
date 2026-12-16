@@ -44,9 +44,10 @@ struct KoeSettingsSheet: View {
     @State private var storeUsage = ""
     @State private var buying = false
     @State private var showManage = false
-    @State private var askConsent = false
+    /// クラウドの AI に送る前の同意の画面（出しているあいだは、何のための同意か）
+    @State private var consentAsk: KoeCloudConsentPurpose?
+    @State private var cloudConsent = KoeSettings.cloudConsent
     @State private var cloudAI = KoeSettings.cloudAI && KoeSettings.cloudConsent  // 整形・要約をクラウドで
-    @State private var askAIConsent = false
     @State private var showManageHelp = false
     @State private var restoreNote = ""
     #endif
@@ -77,9 +78,24 @@ struct KoeSettingsSheet: View {
             }
         }
         .tint(KoeTheme.idle)
+        #if KOE_STORE
+        // クラウドの AI に送る前の同意（どのページから頼んでも、ここから出す）
+        .sheet(item: $consentAsk) { purpose in
+            KoeCloudConsentView(purpose: purpose) { _ in syncCloudState() }
+        }
+        #endif
         .presentationBackground(KoeTheme.background)
         .presentationDragIndicator(.visible)
     }
+
+    #if KOE_STORE
+    /// 同意の答えのあと、画面の状態を保存した値にそろえる
+    private func syncCloudState() {
+        cloudConsent = KoeSettings.cloudConsent
+        cloudOn = KoeSettings.cloudOn
+        cloudAI = KoeSettings.cloudAI && KoeSettings.cloudConsent
+    }
+    #endif
 
     // MARK: 1.1: まとまりの行と、その先のページ
 
@@ -314,7 +330,7 @@ struct KoeSettingsSheet: View {
                 Picker("整形・要約", selection: Binding(
                     get: { cloudAI },
                     set: { v in
-                        if v, !KoeSettings.cloudConsent { askAIConsent = true; return }  // 送る前に同意を取る
+                        if v, !KoeSettings.cloudConsent { consentAsk = .ai; return }  // 送る前に同意を取る
                         cloudAI = v
                         KoeSettings.cloudAI = v
                     })) {
@@ -379,18 +395,6 @@ struct KoeSettingsSheet: View {
                  : "「おまかせ」の整形や、箇条書き・要約・議事録・メールに使います。Apple Intelligence が無い iPhone でも、Qwen3 をダウンロードすれば使えます。KoeStyle を開いていないとき（キーボードから録音したときなど）は、遅くなりますが CPU で動かします。文章は端末の外に出しません。")
         }
         .id(downloads.version)
-        #if KOE_STORE
-        .alert("文章を OpenAI に送ります", isPresented: $askAIConsent) {
-            Button("同意して使う") {
-                KoeSettings.cloudConsent = true
-                KoeSettings.cloudAI = true
-                cloudAI = true
-            }
-            Button("使わない", role: .cancel) {}
-        } message: {
-            Text("クラウドで整形・要約するときは、文字起こしした文章（テンプレートと追加の指示も）を KoeStyle の中継を通して OpenAI（米国）に送ります。中継には残しません。OpenAI は API で受け取った内容を、既定では学習に使いません（不正利用の監視のため最長 30 日保存することがあります）。いつでも設定で「この iPhone の中」に戻せます。")
-        }
-        #endif
     }
 
     // MARK: テンプレートと追加の指示（ストア版はクラウドのプラン）
@@ -416,10 +420,26 @@ struct KoeSettingsSheet: View {
     private var storeCloudSection: some View {
         Section {
             if sub.active {
+                // 外部の AI（OpenAI）への送信の同意。ここでいつでも取り消せる（審査ガイドライン 5.1.2(i)）
+                LabeledContent("クラウドの AI への送信", value: cloudConsent ? "同意済み" : "同意していない")
+                    .listRowBackground(KoeTheme.surface)
+                if cloudConsent {
+                    Button("同意を取り消す（この iPhone の中で使う）", role: .destructive) {
+                        KoeSettings.revokeCloudConsent()
+                        syncCloudState()
+                    }
+                    .listRowBackground(KoeTheme.surface)
+                } else {
+                    Button("送る内容と送り先を見て同意する") { consentAsk = .all }
+                        .tint(KoeTheme.idle)
+                        .listRowBackground(KoeTheme.surface)
+                }
                 Toggle("クラウドで文字起こしする", isOn: Binding(
                     get: { cloudOn },
                     set: { v in
-                        if v { askConsent = true } else { cloudOn = false; KoeSettings.cloudOn = false }
+                        if v, !KoeSettings.cloudConsent { consentAsk = .all; return }  // 送る前に同意を取る
+                        cloudOn = v
+                        KoeSettings.cloudOn = v
                     }))
                     .tint(KoeTheme.idle)
                     .listRowBackground(KoeTheme.surface)
@@ -498,7 +518,7 @@ struct KoeSettingsSheet: View {
         } header: {
             Text("プラン（クラウド・広告なし）")
         } footer: {
-            Text("クラウドのプランは、録音を OpenAI に送って文字起こしし、整形・要約もクラウドで行います（KoeStyle の中継には録音も文章も残しません）。つながらないとき、またはたくさん使われた月・日は、止めずに端末内で文字起こしします。プランはどれも月額で、広告が消えます。\n\nお支払いは購入の確定時に Apple ID に請求されます。期間の終わる 24 時間前までに自動更新をオフにしない限り、同じ期間・料金で自動で更新されます。更新や解約は「サブスクを管理・解約」か、iPhone の設定のサブスクリプションからできます。")
+            Text("クラウドのプランは、同意したときだけ、録音と文字にした文章を OpenAI, L.L.C.（米国）の AI サービスに送って文字起こしし、整形・要約もクラウドで行います（KoeStyle の中継には録音も文章も残しません）。つながらないとき、またはたくさん使われた月・日は、止めずに端末内で文字起こしします。プランはどれも月額で、広告が消えます。\n\nお支払いは購入の確定時に Apple ID に請求されます。期間の終わる 24 時間前までに自動更新をオフにしない限り、同じ期間・料金で自動で更新されます。更新や解約は「サブスクを管理・解約」か、iPhone の設定のサブスクリプションからできます。")
         }
         .task {
             await sub.loadProducts()
@@ -506,17 +526,6 @@ struct KoeSettingsSheet: View {
             await loadStoreUsage()
         }
         .manageSubscriptionsSheet(isPresented: $showManage)
-        .alert("録音と文章を OpenAI に送ります", isPresented: $askConsent) {
-            Button("同意して使う") {
-                cloudOn = true
-                KoeSettings.cloudOn = true
-                KoeSettings.cloudConsent = true
-                cloudAI = KoeSettings.cloudAI
-            }
-            Button("使わない", role: .cancel) {}
-        } message: {
-            Text("クラウドで文字起こし・整形するときは、録音と文章を KoeStyle の中継を通して OpenAI（米国）に送ります。中継には残しません。OpenAI は API で受け取った内容を、既定では学習に使いません（不正利用の監視のため最長 30 日保存することがあります）。いつでも設定でオフにできます。")
-        }
         .onChange(of: showManage) { _, shown in
             if !shown { Task { await sub.refresh() } }
         }
@@ -530,7 +539,7 @@ struct KoeSettingsSheet: View {
                 if try await sub.purchase(product) {
                     cloudOK = true
                     cloudNote = "ありがとうございます"
-                    if sub.active, !cloudOn { askConsent = true }  // クラウドは、送る前に同意を取る
+                    if sub.active, !KoeSettings.cloudConsent { consentAsk = .all }  // クラウドは、送る前に送る内容と送り先を示して同意を取る
                 }
             } catch {
                 cloudOK = false
@@ -971,7 +980,7 @@ struct KoeSettingsSheet: View {
                 }
             }
             faq("話した内容はどこかに送られますか",
-                "標準では、録音も文字にした文章も iPhone の中だけで扱います。クラウドのプランでクラウドを選んだときだけ、KoeStyle の中継を通して OpenAI に送ります（中継には残しません）。くわしくはプライバシーポリシーをご覧ください。") {
+                "標準では、録音も文字にした文章も iPhone の中だけで扱います。クラウドのプランで、送る内容と送り先を確かめて同意したときだけ、KoeStyle の中継を通して OpenAI, L.L.C.（米国）の AI サービスに送ります（中継には残しません）。同意は、設定 →「プランを見る」→「クラウドの AI への送信」でいつでも取り消せます。くわしくはプライバシーポリシーをご覧ください。") {
                 Link("プライバシーポリシー", destination: KoeSubscription.privacyURL)
                     .tint(KoeTheme.idle)
                     .listRowBackground(KoeTheme.surface)

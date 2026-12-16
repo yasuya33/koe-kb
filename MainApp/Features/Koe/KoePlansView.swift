@@ -16,6 +16,7 @@ struct KoePlansView: View {
     @State private var buying = false
     @State private var note = ""
     @State private var noteOK = true
+    /// 購入の直後に出す、クラウドの AI に送る前の同意の画面
     @State private var askConsent = false
     @State private var showManage = false
     /// App Store からプランを読み込めなかった（「読み込み中…」のまま止まって見えないように、やり直しを出す）
@@ -69,7 +70,7 @@ struct KoePlansView: View {
                     .padding(.top, 18)
 
                     if KoeCloud.configured, !sub.active {
-                        Text("クラウドは録音と文章を OpenAI に送って、文字起こしと整形・要約をします。初めて使うときに同意を確認します。つながらないときは端末内に切り替えます。")
+                        Text("クラウドは、録音と文字にした文章を OpenAI, L.L.C.（米国）の AI サービスに送って、文字起こしと整形・要約をします。購入のあと、送る前に、送る内容と送り先を示して同意を確かめます。同意しなければ送らず、この iPhone の中で使えます。")
                             .font(.caption)
                             .foregroundStyle(KoeTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -115,15 +116,9 @@ struct KoePlansView: View {
         .onChange(of: showManage) { _, shown in
             if !shown { Task { await sub.refresh() } }
         }
-        // 設定シートの同意と同じ文（App Store の 5.1.2(i): 外部の AI に送る前に同意を取る）
-        .alert("録音と文章を OpenAI に送ります", isPresented: $askConsent) {
-            Button("同意して使う") {
-                KoeSettings.cloudOn = true
-                KoeSettings.cloudConsent = true
-            }
-            Button("使わない", role: .cancel) {}
-        } message: {
-            Text("クラウドで文字起こし・整形するときは、録音と文章を KoeStyle の中継を通して OpenAI（米国）に送ります。中継には残しません。OpenAI は API で受け取った内容を、既定では学習に使いません（不正利用の監視のため最長 30 日保存することがあります）。いつでも設定でオフにできます。")
+        // App Store の 5.1.1(i)・5.1.2(i): 外部の AI に送る前に、送る内容と送り先を示して同意を取る
+        .sheet(isPresented: $askConsent) {
+            KoeCloudConsentView(purpose: .all) { _ in }
         }
     }
 
@@ -303,7 +298,7 @@ struct KoePlansView: View {
                 if try await sub.purchase(product) {
                     noteOK = true
                     note = "ありがとうございます"
-                    if sub.active, !KoeSettings.cloudOn { askConsent = true }  // クラウドは、送る前に同意を取る
+                    if sub.active, !KoeSettings.cloudConsent { askConsent = true }  // クラウドは、送る前に送る内容と送り先を示して同意を取る
                     fixPick()
                 }
             } catch {

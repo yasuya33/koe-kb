@@ -27,6 +27,9 @@ struct KoeHomeView: View {
     @State private var showGuide = false
     #if KOE_STORE
     @State private var showPlans = false
+    /// クラウドのプランを持っていて、まだ送信の同意に答えていない人に、送る前の同意の画面を出す（復元・ほかの端末での購入・前の版から）
+    @State private var askCloudConsent = false
+    @ObservedObject private var subscription = KoeSubscription.shared
     #endif
 
     var body: some View {
@@ -95,6 +98,10 @@ struct KoeHomeView: View {
         }
         #if KOE_STORE
         .sheet(isPresented: $showPlans) { KoePlansView() }
+        .sheet(isPresented: $askCloudConsent) { KoeCloudConsentView(purpose: .all) { _ in } }
+        .onReceive(subscription.$active) { active in askCloudConsentIfNeeded(active: active) }
+        .onChange(of: showSettings) { _, shown in if !shown { askCloudConsentIfNeeded() } }
+        .onChange(of: showPlans) { _, shown in if !shown { askCloudConsentIfNeeded() } }
         #endif
         .animation(.spring(duration: 0.45), value: setup.keyboardAdded)
         // 設定アプリでキーボードを追加して戻ってきたら、カードを消す
@@ -107,6 +114,18 @@ struct KoeHomeView: View {
             await loadModes()
         }
     }
+
+    #if KOE_STORE
+    /// プランを持っていて、クラウドの AI への送信にまだ答えていなければ、同意の画面を出す（ほかのシートが閉じきってから）
+    private func askCloudConsentIfNeeded(active: Bool = KoeSubscription.cachedActive) {
+        guard active, KoeCloud.configured, !KoeSettings.cloudConsentAsked else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !KoeSettings.cloudConsentAsked, !showSettings, !showPlans, !showGuide, !askCloudConsent else { return }
+            askCloudConsent = true
+        }
+    }
+    #endif
 
     // MARK: 上: いまの状態と設定
 
