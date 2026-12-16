@@ -96,6 +96,10 @@ struct KoeAdBanner: View {
             let size = currentOrientationAnchoredAdaptiveBanner(width: max(width, 320))
             BannerContainer(unitID: unitID, size: size, loaded: $loaded)
                 .frame(width: size.size.width, height: loaded ? size.size.height : 0)
+                // 届くまでは見えないうえに触れないようにする。.clipped() は描画を切るだけで、タッチは切らない。
+                // 届いていないバナーが高さ 0 の枠からはみ出して、すぐ上の「プランを見る」のタッチを奪っていた（1.1 ビルド 27 まで）
+                .opacity(loaded ? 1 : 0)
+                .allowsHitTesting(loaded)
                 .frame(maxWidth: .infinity)
                 .clipped()
                 .padding(.top, loaded ? 10 : 0)  // 結果のコピー・共有のボタンと離す（押し間違いを誘わない）
@@ -111,6 +115,11 @@ private struct BannerContainer: UIViewRepresentable {
     let unitID: String
     let size: AdSize
     @Binding var loaded: Bool
+
+    /// SwiftUI の枠の大きさに合わせる（広告の大きさ（intrinsicContentSize）で枠の外にはみ出さないように）
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: BannerView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? size.size.width, height: proposal.height ?? size.size.height)
+    }
 
     func makeUIView(context: Context) -> BannerView {
         let banner = BannerView(adSize: size)

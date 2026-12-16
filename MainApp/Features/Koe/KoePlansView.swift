@@ -18,6 +18,8 @@ struct KoePlansView: View {
     @State private var noteOK = true
     @State private var askConsent = false
     @State private var showManage = false
+    /// App Store からプランを読み込めなかった（「読み込み中…」のまま止まって見えないように、やり直しを出す）
+    @State private var loadFailed = false
 
     var body: some View {
         NavigationStack {
@@ -44,11 +46,24 @@ struct KoePlansView: View {
                             adFreeCard(adFree)
                         }
                         if sub.products.isEmpty, !sub.adFree {
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                Text("読み込み中…").foregroundStyle(KoeTheme.textTertiary)
+                            if loadFailed {
+                                VStack(spacing: 8) {
+                                    Text("プランを読み込めませんでした。通信を確かめて、もう一度お試しください。")
+                                        .font(.footnote)
+                                        .foregroundStyle(KoeTheme.textSecondary)
+                                        .multilineTextAlignment(.center)
+                                    Button("もう一度読み込む") { Task { await load() } }
+                                        .font(.subheadline.weight(.semibold))
+                                        .tint(KoeTheme.idle)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 80)
+                            } else {
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                    Text("読み込み中…").foregroundStyle(KoeTheme.textTertiary)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 80)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 80)
                         }
                     }
                     .padding(.top, 18)
@@ -90,7 +105,8 @@ struct KoePlansView: View {
         .presentationBackground(KoeTheme.background)
         .presentationDragIndicator(.visible)
         .task {
-            await sub.loadProducts()
+            KoeRecorder.shared.log("プラン: 画面を表示")
+            await load()
             await sub.refresh()
             fixPick()
         }
@@ -270,6 +286,13 @@ struct KoePlansView: View {
         if pickedProduct == nil, let first = purchasable.first(where: { $0.id == KoeSubscription.cloudID }) ?? purchasable.first {
             picked = first.id
         }
+    }
+
+    private func load() async {
+        loadFailed = false
+        await sub.loadProducts()
+        loadFailed = sub.products.isEmpty
+        KoeRecorder.shared.log(loadFailed ? "プラン: App Store から読み込めなかった" : "プラン: \(sub.products.count) 件読み込んだ")
     }
 
     private func buy(_ product: Product) {

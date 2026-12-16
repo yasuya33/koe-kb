@@ -56,7 +56,10 @@ struct KoeHomeView: View {
                             latestCard(latest)
                         }
                         #if KOE_STORE
-                        KoePlansEntry { showPlans = true }
+                        KoePlansEntry {
+                            rec.log("プラン: 画面を開く")
+                            showPlans = true
+                        }
                         #endif
                     }
                 }
