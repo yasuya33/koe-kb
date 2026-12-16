@@ -41,12 +41,59 @@ final class KoeHistory: ObservableObject {
 
     private static let limit = 500
     private let url = URL.applicationSupportDirectory.appending(path: "koe-history.json")
+    /// 1 つ前に保存できた履歴（本体が読めなくなったときに戻す）
+    private var backupURL: URL { url.deletingLastPathComponent().appending(path: "koe-history.backup.json") }
+    /// 読めなかったときは、空の履歴で上書きして消してしまわないよう、保存を止める（直せるまで）
+    private var saveBlocked = false
+    /// いまの保存ファイルが読めると分かっているか（読めるときだけ、書く前に 1 つ前の保存として写す）
+    private var fileIsGood = false
 
     private init() {
-        if let data = try? Data(contentsOf: url),
-           let saved = try? JSONDecoder().decode([KoeEntry].self, from: data) {
-            items = saved
+        items = load()
+    }
+
+    /// 履歴を読む。壊れていたら、読める記録だけ拾い、それも無理なら 1 つ前の保存から戻す。
+    /// 戻せなかったファイルは消さずに別名で残す（あとで調べたり、手で戻したりできるように）
+    private func load() -> [KoeEntry] {
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return Self.decode(backupURL) ?? [] }
+        if let saved = Self.decode(url) {
+            fileIsGood = true
+            return saved
         }
+        let broken = url.deletingLastPathComponent().appending(path: "koe-history.broken-\(Int(Date().timeIntervalSince1970)).json")
+        try? FileManager.default.copyItem(at: url, to: broken)
+        if let partial = Self.decodeLossy(url), !partial.isEmpty {
+            Self.note("履歴の一部が読めなかったので、読める \(partial.count) 件で続けます（元のファイルは別名で残しました）")
+            return partial
+        }
+        if let backup = Self.decode(backupURL) {
+            Self.note("履歴が読めなかったので、1 つ前の保存（\(backup.count) 件）から戻しました（元のファイルは別名で残しました）")
+            return backup
+        }
+        saveBlocked = !FileManager.default.fileExists(atPath: broken.path(percentEncoded: false))  // 別名で残せなかったときは上書きしない
+        Self.note(saveBlocked ? "履歴を読めず、別名でも残せなかったので、上書きしないよう保存を止めています" : "履歴を読めませんでした（元のファイルは別名で残しました）")
+        return []
+    }
+
+    /// 動作ログに残す（起動の途中で KoeRecorder を作り合わないよう、あとで書く）
+    private static func note(_ s: String) {
+        Task { @MainActor in KoeRecorder.shared.log(s) }
+    }
+
+    private static func decode(_ file: URL) -> [KoeEntry]? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode([KoeEntry].self, from: data)
+    }
+
+    /// 1 件ずつ読み、読めない記録だけ飛ばす
+    private static func decodeLossy(_ file: URL) -> [KoeEntry]? {
+        struct Maybe: Decodable {
+            let entry: KoeEntry?
+            init(from decoder: Decoder) throws { entry = try? KoeEntry(from: decoder) }
+        }
+        guard let data = try? Data(contentsOf: file),
+              let list = try? JSONDecoder().decode([Maybe].self, from: data) else { return nil }
+        return list.compactMap(\.entry)
     }
 
     /// キーボードの上の段（履歴・モード選択）に渡す中身。キーボードが本体の窓口（KoeLocalServer）へ取りに来る。
@@ -133,10 +180,21 @@ final class KoeHistory: ObservableObject {
 
     private func save() {
         KoeLocalServer.shared.publishShared()  // ストア版: キーボードの履歴を App Group で置き直す（個人版は何もしない）
+        guard !saveBlocked else {
+            KoeRecorder.shared.log("前の履歴を残せていないので、履歴の保存を止めています")
+            return
+        }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(items)
+            // 書く前に、いまの保存が読めると分かっていれば 1 つ前の保存として写しておく（途中で壊れても戻せるように）
+            if fileIsGood {
+                try? FileManager.default.removeItem(at: backupURL)
+                try? FileManager.default.copyItem(at: url, to: backupURL)
+            }
             // 画面ロック中に結果が届いても書けるように「最初のロック解除まで」の保護にする
-            try JSONEncoder().encode(items).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            fileIsGood = true
         } catch {
             KoeRecorder.shared.log("履歴を保存できませんでした: \(error.localizedDescription)")
         }

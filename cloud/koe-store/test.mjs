@@ -81,10 +81,13 @@ const KV = {
 };
 const env = { OPENAI_API_KEY: "sk", ID_SALT: "salt", TEAM_ID: TEAM, ADMIN_TOKEN: "admin", KOE_USAGE: KV, DAY_SECONDS: "100", MONTH_SECONDS: "1000", CHAT_LIMIT: "2" };
 let upstream = 0;
+let nextUsage = null; // OpenAI が返す使用量（試すときだけ入れる）
 globalThis.fetch = async (url) => {
   upstream++;
-  if (url.includes("transcriptions")) return new Response(JSON.stringify({ text: "こんにちは" }));
-  return new Response(JSON.stringify({ choices: [{ message: { content: "整えた" } }] }));
+  const usage = nextUsage;
+  nextUsage = null;
+  if (url.includes("transcriptions")) return new Response(JSON.stringify({ text: "こんにちは", ...(usage ? { usage } : {}) }));
+  return new Response(JSON.stringify({ choices: [{ message: { content: "整えた" } }], ...(usage ? { usage } : {}) }));
 };
 
 // App Attest の根は、端末ごとに作ったものではなく 1 つに固定したいので、最初の端末の根を使う
@@ -231,13 +234,101 @@ env.CHAT_LIMIT = "99";
 assert.equal((await send("/chat", { body: "{bad" })).status, 400);
 assert.equal((await send("/chat", { body: JSON.stringify({ instructions: "i", prompt: "x".repeat(20001) }) })).status, 413);
 
+assert.equal((await send("/chat", { body: JSON.stringify({ instructions: "i", prompt: "  " }) })).status, 400, "空の文");
+
+// 守り: 新しい人を登録する道具
+async function newUser(otx, environment = "Production") {
+  const c = await ch();
+  const d = await device(c);
+  const w = makeWorker({ jwsRootSha256: rootSha, attestRootPem: d.root.toString("pem") });
+  assert.equal((await w.fetch(new Request("https://x/attest", { method: "POST", body: JSON.stringify({ keyId: d.keyId, attestation: d.attestation, challenge: c }) }), env)).status, 200);
+  return { d, jwsText: await jws(tx({ originalTransactionId: otx, environment })) };
+}
+const sendAs = (u, path, o = {}) => send(path, { ...o, d: u.d, jwsText: u.jwsText });
+
+// 費用の上限: 秒数は少なく見える（小さいファイル・少ない申告）が、OpenAI の使用量では高くつく音声
+{
+  env.COST_LIMIT_USD = "0.01"; // 1 万（100 万分の 1 ドル）
+  const u = await newUser("2000000601");
+  nextUsage = { type: "tokens", input_tokens: 4000, input_token_details: { audio_tokens: 4000, text_tokens: 0 }, output_tokens: 10 };
+  r = await sendAs(u, "/transcribe", { body: audio(), seconds: 1 });
+  assert.equal((await r.json()).text, "こんにちは");
+  o = await (await sendAs(u, "/usage")).json();
+  assert.equal(o.fallback, "month", "音声のトークンで 0.012 ドル → 月の費用の上限");
+  const before2 = upstream;
+  assert.equal((await (await sendAs(u, "/chat", { body: JSON.stringify({ instructions: "i", prompt: "p" }) })).json()).fallback, "chat", "費用の上限で整形も端末内へ");
+  assert.equal(upstream, before2);
+  delete env.COST_LIMIT_USD;
+}
+// 秒数で数えるモデルの使用量（申告より長ければ、そちらで数える）
+{
+  const u = await newUser("2000000602");
+  nextUsage = { type: "duration", seconds: 500 };
+  await sendAs(u, "/transcribe", { body: audio(), seconds: 1 });
+  assert.equal((await (await sendAs(u, "/usage")).json()).month, 500);
+}
+// 日の整形の回数と費用
+{
+  env.DAY_CHAT_LIMIT = "1";
+  const u = await newUser("2000000603");
+  assert.equal((await (await sendAs(u, "/chat", { body: JSON.stringify({ instructions: "i", prompt: "p" }) })).json()).text, "整えた");
+  o = await (await sendAs(u, "/chat", { body: JSON.stringify({ instructions: "i", prompt: "p" }) })).json();
+  assert.equal(o.fallback, "chatDay");
+  assert.match(o.message, /今日/);
+  delete env.DAY_CHAT_LIMIT;
+}
+// Sandbox（TestFlight・審査の無料の購入）は小さい上限
+{
+  env.MONTH_SECONDS = "100000";
+  env.DAY_SECONDS = "100000";
+  env.SANDBOX_MONTH_SECONDS = "50";
+  const sb = await newUser("2000000604", "Sandbox");
+  const pr = await newUser("2000000605", "Production");
+  await sendAs(sb, "/transcribe", { body: audio(), seconds: 60 });
+  await sendAs(pr, "/transcribe", { body: audio(), seconds: 60 });
+  assert.equal((await (await sendAs(sb, "/usage")).json()).fallback, "month", "Sandbox は 50 秒で月の上限");
+  assert.equal((await (await sendAs(pr, "/usage")).json()).fallback, null, "本番の購入は普通の上限");
+  env.MONTH_SECONDS = "1000";
+  env.DAY_SECONDS = "100000";
+  delete env.SANDBOX_MONTH_SECONDS;
+}
+// 連打（Cloudflare の Rate Limiting）: 接続元ごと・人ごと
+{
+  const u = await newUser("2000000606");
+  env.USER_LIMITER = { limit: async () => ({ success: false }) };
+  const before3 = upstream;
+  r = await sendAs(u, "/chat", { body: JSON.stringify({ instructions: "i", prompt: "p" }) });
+  assert.equal(r.status, 429);
+  assert.equal((await r.json()).fallback, "busy");
+  assert.equal(upstream, before3, "連打は OpenAI に送らない");
+  assert.equal((await sendAs(u, "/usage")).status, 200, "使用量の確認は連打の数に入れない");
+  env.USER_LIMITER = { limit: async () => { throw new Error("down"); } };
+  assert.equal((await sendAs(u, "/chat", { body: JSON.stringify({ instructions: "i", prompt: "p" }) })).status, 200, "Rate Limiting が壊れていても止めない");
+  delete env.USER_LIMITER;
+  let seen = null;
+  env.IP_LIMITER = { limit: async ({ key }) => { seen = key; return { success: false }; } };
+  r = await call("/challenge", { headers: { "cf-connecting-ip": "203.0.113.9" } });
+  assert.equal(r.status, 429);
+  assert.equal(seen, "203.0.113.9");
+  delete env.IP_LIMITER;
+}
+// 登録していない鍵の大きな要求は、本文を読む前に断る
+{
+  let read = false;
+  const big = new ReadableStream({ pull(c) { read = true; c.enqueue(new Uint8Array(1024)); c.close(); } }, { highWaterMark: 0 });
+  r = await call("/transcribe", { method: "POST", headers: { "x-koe-key": "unknown", "x-koe-assertion": "AA==" }, body: big, duplex: "half" });
+  assert.equal(r.status, 401);
+  assert.equal(read, false, "本文を読んでいない");
+}
+
 // 個人を特定しない: KV のキーと値に取引の ID が出ない
 for (const [k, x] of kv) assert.ok(!k.includes("2000000") && !String(x.v).includes("2000000"), k);
 
 // 分布
 assert.equal((await call("/stats", { headers: { authorization: "Bearer bad" } })).status, 401);
 o = await (await call("/stats", { headers: { authorization: "Bearer admin" } })).json();
-assert.equal(o.users, 2);
-assert.equal(o.buckets["0-1h"], 2); // 120 秒と 1000 秒
+assert.equal(o.users, 8);
+assert.equal(o.buckets["0-1h"], 8);
+assert.ok(o.usd > 0, "費用の合計");
 assert.equal((await call("/nope")).status, 404);
 console.log("koe-store ok");
