@@ -43,6 +43,8 @@ struct KoeSettingsSheet: View {
     @State private var cloudOn = KoeSettings.cloudOn
     @State private var storeUsage = ""
     @State private var buying = false
+    /// 同意の画面のあとで買うクラウドのプラン（同意しなければ買わない）
+    @State private var buyAfterConsent: Product?
     @State private var showManage = false
     /// クラウドの AI に送る前の同意の画面（出しているあいだは、何のための同意か）
     @State private var consentAsk: KoeCloudConsentPurpose?
@@ -80,7 +82,7 @@ struct KoeSettingsSheet: View {
         .tint(KoeTheme.idle)
         #if KOE_STORE
         // クラウドの AI に送る前の同意（どのページから頼んでも、ここから出す）
-        .sheet(item: $consentAsk) { purpose in
+        .sheet(item: $consentAsk, onDismiss: buyAfterConsentIfAgreed) { purpose in
             KoeCloudConsentView(purpose: purpose) { _ in syncCloudState() }
         }
         #endif
@@ -419,8 +421,8 @@ struct KoeSettingsSheet: View {
     #if KOE_STORE
     private var storeCloudSection: some View {
         Section {
-            if sub.active {
-                // 外部の AI（OpenAI）への送信の同意。ここでいつでも取り消せる（審査ガイドライン 5.1.2(i)）
+            if KoeCloud.configured {
+                // 外部の AI（OpenAI）への送信の同意。プランが無くても見られて、いつでも取り消せる（審査ガイドライン 5.1.1(i)・5.1.2(i)）
                 LabeledContent("クラウドの AI への送信", value: cloudConsent ? "同意済み" : "同意していない")
                     .listRowBackground(KoeTheme.surface)
                 if cloudConsent {
@@ -434,6 +436,8 @@ struct KoeSettingsSheet: View {
                         .tint(KoeTheme.idle)
                         .listRowBackground(KoeTheme.surface)
                 }
+            }
+            if sub.active {
                 Toggle("クラウドで文字起こしする", isOn: Binding(
                     get: { cloudOn },
                     set: { v in
@@ -465,7 +469,7 @@ struct KoeSettingsSheet: View {
             }
             ForEach(purchasable, id: \.id) { p in
                 Button {
-                    buy(p)
+                    startBuying(p)
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -528,6 +532,29 @@ struct KoeSettingsSheet: View {
         .manageSubscriptionsSheet(isPresented: $showManage)
         .onChange(of: showManage) { _, shown in
             if !shown { Task { await sub.refresh() } }
+        }
+    }
+
+    /// 買うボタン。クラウドで、まだ同意していなければ、先に送る内容と送り先を示して同意を取る（App Store の 5.1.1(i)・5.1.2(i)）
+    private func startBuying(_ product: Product) {
+        if product.id == KoeSubscription.cloudID, !KoeSettings.cloudConsent {
+            KoeRecorder.shared.log("設定: クラウドを買う前に同意の画面を出す")
+            buyAfterConsent = product
+            consentAsk = .all
+            return
+        }
+        buy(product)
+    }
+
+    /// 同意の画面が閉じたら: クラウドを買う途中なら、同意していれば買い、同意しなければ買わない
+    private func buyAfterConsentIfAgreed() {
+        guard let p = buyAfterConsent else { return }
+        buyAfterConsent = nil
+        if KoeSettings.cloudConsent {
+            buy(p)
+        } else {
+            cloudOK = false
+            cloudNote = "同意しなかったので、購入していません。無料のまま、この iPhone の中で使えます。"
         }
     }
 

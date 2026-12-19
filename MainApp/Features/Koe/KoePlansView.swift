@@ -16,8 +16,10 @@ struct KoePlansView: View {
     @State private var buying = false
     @State private var note = ""
     @State private var noteOK = true
-    /// 購入の直後に出す、クラウドの AI に送る前の同意の画面
+    /// クラウドの AI に送る前の同意の画面（クラウドを買う前と、同意せずに持っている人が買ったあと）
     @State private var askConsent = false
+    /// 同意の画面のあとで買うクラウドのプラン（同意しなければ買わない）
+    @State private var buyAfterConsent: Product?
     @State private var showManage = false
     /// App Store からプランを読み込めなかった（「読み込み中…」のまま止まって見えないように、やり直しを出す）
     @State private var loadFailed = false
@@ -70,7 +72,7 @@ struct KoePlansView: View {
                     .padding(.top, 18)
 
                     if KoeCloud.configured, !sub.active {
-                        Text("クラウドは、録音と文字にした文章を OpenAI, L.L.C.（米国）の AI サービスに送って、文字起こしと整形・要約をします。購入のあと、送る前に、送る内容と送り先を示して同意を確かめます。同意しなければ送らず、この iPhone の中で使えます。")
+                        Text("クラウドは、録音と文字にした文章を OpenAI, L.L.C.（米国）の AI サービスに送って、文字起こしと整形・要約をします。購入する前に、送る内容と送り先を示して同意を確かめます。同意しなければ購入も送信もせず、無料のまま、この iPhone の中で使えます。")
                             .font(.caption)
                             .foregroundStyle(KoeTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -117,7 +119,8 @@ struct KoePlansView: View {
             if !shown { Task { await sub.refresh() } }
         }
         // App Store の 5.1.1(i)・5.1.2(i): 外部の AI に送る前に、送る内容と送り先を示して同意を取る
-        .sheet(isPresented: $askConsent) {
+        // クラウドは、買う前に同意の画面を出す（審査で買わずに見ても、許可を求める画面にたどり着けるように）
+        .sheet(isPresented: $askConsent, onDismiss: buyAfterConsentIfAgreed) {
             KoeCloudConsentView(purpose: .all) { _ in }
         }
     }
@@ -221,7 +224,7 @@ struct KoePlansView: View {
         VStack(spacing: 8) {
             if let p = pickedProduct {
                 Button {
-                    buy(p)
+                    startBuying(p)
                 } label: {
                     Group {
                         if buying {
@@ -288,6 +291,29 @@ struct KoePlansView: View {
         await sub.loadProducts()
         loadFailed = sub.products.isEmpty
         KoeRecorder.shared.log(loadFailed ? "プラン: App Store から読み込めなかった" : "プラン: \(sub.products.count) 件読み込んだ")
+    }
+
+    /// 買うボタン。クラウドで、まだ同意していなければ、先に送る内容と送り先を示して同意を取る（App Store の 5.1.1(i)・5.1.2(i)）
+    private func startBuying(_ product: Product) {
+        if product.id == KoeSubscription.cloudID, !KoeSettings.cloudConsent {
+            KoeRecorder.shared.log("プラン: 買う前に同意の画面を出す")
+            buyAfterConsent = product
+            askConsent = true
+            return
+        }
+        buy(product)
+    }
+
+    /// 同意の画面が閉じたら: 同意していれば買う。同意しなければ買わない
+    private func buyAfterConsentIfAgreed() {
+        guard let p = buyAfterConsent else { return }
+        buyAfterConsent = nil
+        if KoeSettings.cloudConsent {
+            buy(p)
+        } else {
+            noteOK = false
+            note = "同意しなかったので、購入していません。無料のまま、この iPhone の中で使えます。"
+        }
     }
 
     private func buy(_ product: Product) {
