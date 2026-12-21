@@ -1,0 +1,48 @@
+# koe-kb: TestFlight のクラッシュの報告と診断を集める（調査用。diag/crash-reports ブランチに push したときだけ動く）
+# 中身は公開ログに出さず、調査する人の公開鍵で暗号化して成果物にする
+name: diag-crashes
+on:
+  push:
+    branches: [diag/crash-reports]
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 集める
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+        run: |
+          printf '%s\n' "$ASC_KEY_P8" > "$ASC_KEY_PATH"
+          python3 scripts/asc-crash-feedback.py "$RUNNER_TEMP/report.json"
+          rm -f "$ASC_KEY_PATH"
+      - name: 暗号化
+        run: |
+          cat > "$RUNNER_TEMP/pub.pem" <<'KEY'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAoVxGD7k03Ktu2XZOEzj9
+          Q4CJLODn6MYNzkhvh7Na+JYar1b1h8qnGxt7sbK0xyn0/wEV8CIsbuuHjxECG0q0
+          hL/jBkhNAkUoAsTPhRVyIyhcv7BTGU/1+rIMUTa/bGTiaMzbAGPD6SNNOLbXdcdl
+          CPC6EEhHbxsLfRFO/dSembhKKZ+SiX7bL79S808qp/lY0EIwxW1jFvyROuli6L22
+          HEM+soxJaqXoqFAvZpF2AGdOcnjTP7Ff9eGA+S/8tGBvR0vpxFy2DPdYtdkdnUlA
+          Hq79DGZvPsjOH5pgLbnlBSfT9HoEAwGhdYxWqLKCVal8Y/7rZ5ghz1b0RPZMHsIm
+          QO5ImcKiiFqp+tfJfb99oREqGo2SXjNV97e9i7+EZjNWVR9EKr8mNCkXRRjLWWQi
+          8ghsdVrdC8Iyn98wFcvV7eYcvwa/v3qHsh5wvpCEBFpsTjo7JL661c0zffqn20/T
+          HzIctIwZUN2Dsrr6RyCjrtbuBAZgN234TgN5jApl/wCrAgMBAAE=
+          -----END PUBLIC KEY-----
+          KEY
+          mkdir out
+          openssl rand -out "$RUNNER_TEMP/k.bin" 32
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in "$RUNNER_TEMP/report.json" -out out/report.enc -pass file:"$RUNNER_TEMP/k.bin"
+          openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/pub.pem" -pkeyopt rsa_padding_mode:oaep -in "$RUNNER_TEMP/k.bin" -out out/key.enc
+          rm -f "$RUNNER_TEMP/report.json" "$RUNNER_TEMP/k.bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crash-report-encrypted
+          path: out/
+          retention-days: 3
