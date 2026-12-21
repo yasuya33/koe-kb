@@ -110,9 +110,14 @@ final class KoeTapWriter: @unchecked Sendable {
 
     /// タップを付ける。nonisolated にしておかないと、クロージャがメインアクター扱いになり音声スレッドで落ちる。
     /// 経路の切り替え途中は書式が 0Hz/0ch になり、そのまま付けると例外で落ちるので false を返す
+    /// Bluetooth などで経路が変わった直後は、出力の書式（outputFormat）が古いまま残り、マイクの実際の書式（inputFormat）と
+    /// サンプルレートが食い違うことがある。そのまま付けると AVFAudio の例外（format.sampleRate == hwFormat.sampleRate）で
+    /// アプリごと落ちるので、食い違っているときも false を返す（呼び出し側は少し待ってエンジンを作り直す）
     nonisolated static func install(on node: AVAudioInputNode, writer: KoeTapWriter) -> Bool {
         let fmt = node.outputFormat(forBus: 0)
-        guard fmt.sampleRate > 0, fmt.channelCount > 0 else { return false }
+        let hw = node.inputFormat(forBus: 0)
+        guard fmt.sampleRate > 0, fmt.channelCount > 0, hw.sampleRate > 0, hw.channelCount > 0,
+              fmt.sampleRate == hw.sampleRate else { return false }
         node.installTap(onBus: 0, bufferSize: 4096, format: fmt) { buf, _ in
             writer.write(buf)
         }
@@ -153,7 +158,9 @@ final class KoeRecorder: ObservableObject {
     /// 録音中の音量（0〜1）。毎フレーム読む
     var audioLevel: Float { writer.level }
 
-    private let engine = AVAudioEngine()
+    /// 経路が変わったら作り直す（同じエンジンを使い回すと、古い書式が残って付け直しで落ちることがある）
+    private var engine = AVAudioEngine()
+    private var restartPending = false  // 経路の変化は続けて届くので、まとめて 1 回だけ付け直す
     private let writer = KoeTapWriter()
     @Published private(set) var persistent = false  // 待機を続けるか（false なら 1 回録ったら閉じる: 背面タップ・アプリ内のボタン）
     private var activity: Activity<KoeAttributes>?
@@ -200,8 +207,18 @@ final class KoeRecorder: ObservableObject {
             let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
             Task { @MainActor in if began { KoeRecorder.shared.interrupted() } }
         }
-        nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { _ in
-            Task { @MainActor in KoeRecorder.shared.restartEngine() }
+        // エンジンは作り直すので、どのエンジンの通知も受けて、いまのエンジンのものだけ扱う
+        nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { n in
+            let source = n.object.map { ObjectIdentifier($0 as AnyObject) }
+            Task { @MainActor in
+                let r = KoeRecorder.shared
+                guard source == nil || source == ObjectIdentifier(r.engine) else { return }
+                r.scheduleRestart()
+            }
+        }
+        // 音声の仕組みが iOS 側で作り直された（まれ）。古いエンジンを触ると落ちるので、作り直して付け直す
+        nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in KoeRecorder.shared.mediaServicesReset() }
         }
         log("起動")
     }
@@ -369,6 +386,8 @@ final class KoeRecorder: ObservableObject {
         guard await AVAudioApplication.requestRecordPermission() else { throw KoeError.noMic }
         KoeLocalServer.shared.start()  // キーボードが結果を取りに来る窓口
         try await Self.activateSession()
+        // 毎回新しいエンジンで始める（待機していない間に経路が変わっても、古い書式を引きずらない）
+        engine = AVAudioEngine()
         guard KoeTapWriter.install(on: engine.inputNode, writer: writer) else {
             Self.deactivateSession()
             throw KoeError.recordFailed
@@ -465,25 +484,57 @@ final class KoeRecorder: ObservableObject {
         endSession()
     }
 
-    /// イヤホンの抜き差しなどでエンジンが止まったら付け直す
+    /// イヤホンの抜き差し・車の Bluetooth などで経路が変わった。通知は続けて届き、経路が落ち着くまで書式が揺れるので、
+    /// 少し待ってから 1 回だけ付け直す
+    private func scheduleRestart() {
+        guard inSession, !restartPending else { return }
+        restartPending = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            restartPending = false
+            restartEngine()
+        }
+    }
+
+    /// 経路が変わってエンジンが止まったら、エンジンを作り直して付け直す（書式が落ち着くまで数回待つ）
     private func restartEngine() {
         guard inSession else { return }
         log("音声の経路が変わったので付け直し")
         // 書式が変わるので、録音中ならそこまでの分を送ってから付け直す
         if isRecording { stop() }
         guard inSession else { return }
+        engine.stop()
         engine.inputNode.removeTap(onBus: 0)
-        guard KoeTapWriter.install(on: engine.inputNode, writer: writer) else {
-            log("付け直し失敗（マイクの書式が読めない）")
+        Task {
+            for attempt in 0..<5 {
+                guard inSession else { return }
+                if attempt > 0 { try? await Task.sleep(for: .milliseconds(300)) }
+                guard inSession else { return }
+                let fresh = AVAudioEngine()
+                guard KoeTapWriter.install(on: fresh.inputNode, writer: writer) else { continue }
+                fresh.prepare()
+                do {
+                    try fresh.start()
+                } catch {
+                    fresh.inputNode.removeTap(onBus: 0)
+                    continue
+                }
+                engine = fresh
+                return
+            }
+            log("付け直し失敗（マイクの書式が落ち着かない）")
             endSession()
-            return
         }
-        engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            log("付け直し失敗: \(error.localizedDescription)")
-            endSession()
+    }
+
+    /// 音声の仕組みが作り直された: 古いエンジンは使えないので捨て、待機中ならセッションを開き直して付け直す
+    private func mediaServicesReset() {
+        log("音声の仕組みが作り直された")
+        engine = AVAudioEngine()  // 古いエンジンには触らない
+        guard inSession else { return }
+        Task {
+            try? await Self.activateSession()
+            restartEngine()
         }
     }
 
@@ -498,6 +549,9 @@ final class KoeRecorder: ObservableObject {
 
     nonisolated private static func deactivateSession() {
         Task.detached(priority: .utility) {
+            // 閉じている間にまた待機が始まっていたら閉じない（開いたばかりのマイクの下で止めると、エンジンが止まる）
+            let reopened = await MainActor.run { KoeRecorder.shared.inSession }
+            guard !reopened else { return }
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
