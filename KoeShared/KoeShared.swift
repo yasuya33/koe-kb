@@ -96,7 +96,7 @@ struct KoeStopRecordingIntent: LiveActivityIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         #if KOE_APP
-        KoeRecorder.shared.stop()
+        await KoeRecorder.shared.runIntent { KoeRecorder.shared.stop() }
         #endif
         return .result()
     }
@@ -112,7 +112,7 @@ struct KoeEndSessionIntent: LiveActivityIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         #if KOE_APP
-        KoeRecorder.shared.endSession()
+        await KoeRecorder.shared.runIntent { KoeRecorder.shared.endSession() }
         #endif
         return .result()
     }

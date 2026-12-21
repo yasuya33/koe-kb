@@ -212,7 +212,7 @@ struct KoeToggleRecordingIntent: AudioRecordingIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         KoeLaunchGuide.markUsed()  // 設定の案内で「ためしてみる」を済みにする
-        await KoeRecorder.shared.toggle()
+        await KoeRecorder.shared.runIntent { await KoeRecorder.shared.toggle() }
         return .result()
     }
 }

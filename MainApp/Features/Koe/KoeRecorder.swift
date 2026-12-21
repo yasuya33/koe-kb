@@ -161,6 +161,26 @@ final class KoeRecorder: ObservableObject {
     /// 経路が変わったら作り直す（同じエンジンを使い回すと、古い書式が残って付け直しで落ちることがある）
     private var engine = AVAudioEngine()
     private var restartPending = false  // 経路の変化は続けて届くので、まとめて 1 回だけ付け直す
+    /// ショートカット・背面タップ・ライブアクティビティのボタン（App Intents）を実行している数。
+    /// 実行中にマイク（オーディオセッション）やライブアクティビティを閉じると、iOS の App Intents の中で
+    /// アプリごと落ちることがある（1.1.1 ビルド 34 のクラッシュの記録: BackgroundShortcutRunner から実行中に
+    /// setActive(false) が走っていた）ので、閉じるのは実行が終わって少したってからにする
+    private(set) var intentsRunning = 0
+
+    /// App Intents の perform から呼ぶ。終わってもすぐには数を減らさない（iOS が実行の後始末をする間も閉じないように）
+    func runIntent(_ work: @MainActor () async -> Void) async {
+        intentsRunning += 1
+        await work()
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            intentsRunning -= 1
+        }
+    }
+
+    /// App Intents の実行が終わるまで待つ（マイクやライブアクティビティを閉じる前に）
+    func waitForIntents() async {
+        while intentsRunning > 0 { try? await Task.sleep(for: .milliseconds(200)) }
+    }
     private let writer = KoeTapWriter()
     @Published private(set) var persistent = false  // 待機を続けるか（false なら 1 回録ったら閉じる: 背面タップ・アプリ内のボタン）
     private var activity: Activity<KoeAttributes>?
@@ -549,6 +569,8 @@ final class KoeRecorder: ObservableObject {
 
     nonisolated private static func deactivateSession() {
         Task.detached(priority: .utility) {
+            // ショートカットなどの実行中は閉じない（App Intents の中で落ちるのを避ける）
+            await KoeRecorder.shared.waitForIntents()
             // 閉じている間にまた待機が始まっていたら閉じない（開いたばかりのマイクの下で止めると、エンジンが止まる）
             let reopened = await MainActor.run { KoeRecorder.shared.inSession }
             guard !reopened else { return }
@@ -898,7 +920,10 @@ final class KoeRecorder: ObservableObject {
         guard let a = activity else { return }
         activity = nil
         let state = KoeAttributes.ContentState(phase: "done", startedAt: startedAt, message: message)
-        Task { await a.end(.init(state: state, staleDate: nil), dismissalPolicy: .after(.now + 4)) }
+        Task {
+            await waitForIntents()  // ショートカットなどの実行中は終えない（AudioRecordingIntent はライブアクティビティが要る）
+            await a.end(.init(state: state, staleDate: nil), dismissalPolicy: .after(.now + 4))
+        }
     }
 
     /// キーボードに「この録音の結果は来ない」と伝える。次の録音・送信が続いていれば、キーボードは待ち続ける
