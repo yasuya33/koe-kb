@@ -228,7 +228,7 @@ final class KoeMinutes {
                 // 端末内は一度に読める量が少ないので、入りきらないときは全部の項目を後ろに付ける
                 return cut ? text + "\n\n■ 抜き出した項目（すべて）\n\n" + KoeNotesFormat.bullets(found) : text
             }
-            if template != nil { note = "（テンプレートの形にできなかったので、標準の形にしました）\n\n" }
+            if template != nil { note = "（テンプレートの形にできなかったので、基本の形にしました）\n\n" }
         }
         let added = extra.isEmpty ? "" : "\n追加の指示: \(extra)"
         func overview() async -> String {

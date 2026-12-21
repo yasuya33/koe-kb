@@ -1,7 +1,7 @@
 //
 //  KoeHistorySheet.swift
-//  koe: 履歴。日ごとに新しい順で並べ、検索できる。
-//  長押しでコピー・共有・削除、左へスワイプで削除、タップで全文（コピー・共有・あとから議事録などに形を変える）。
+//  koe: 履歴。日ごとに並べ（新しい順・古い順を選べる）、検索できる。
+//  長押しでコピー・共有・削除、左へスワイプで削除、右上の「選択」でまとめて削除、タップで全文（コピー・共有・あとから議事録などに形を変える）。
 //  右へのスワイプは、最新の文字起こしのページへ戻るのに使う（AppTabView）
 //
 
@@ -14,11 +14,19 @@ struct KoeHistorySheet: View {
     @ObservedObject private var history = KoeHistory.shared
     @State private var query = ""
     @State private var toast: String?
+    /// 並び順（false: 新しい順 = 1.1.0 までと同じ）
+    @AppStorage("koe.history.oldestFirst") private var oldestFirst = false
+    /// まとめて削除するために選んでいるか
+    @State private var selecting = false
+    @State private var chosen: Set<UUID> = []
+    @State private var confirmDelete = false
 
     private var filtered: [KoeEntry] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        if q.isEmpty { return history.items }
-        return history.items.filter { $0.text.localizedCaseInsensitiveContains(q) || $0.mode.localizedCaseInsensitiveContains(q) }
+        // items は新しい順に入っている
+        let all = oldestFirst ? Array(history.items.reversed()) : history.items
+        if q.isEmpty { return all }
+        return all.filter { $0.text.localizedCaseInsensitiveContains(q) || $0.mode.localizedCaseInsensitiveContains(q) }
     }
 
     private struct Day: Identifiable {
@@ -27,7 +35,7 @@ struct KoeHistorySheet: View {
         var id: Date { day }
     }
 
-    /// 日ごとのまとまり（新しい日が上）
+    /// 日ごとのまとまり（並び順に合わせて、新しい日か古い日が上）
     private var days: [Day] {
         var out: [Day] = []
         for e in filtered {
@@ -47,32 +55,36 @@ struct KoeHistorySheet: View {
                 ForEach(days) { group in
                     Section(Self.dayTitle(group.day)) {
                         ForEach(group.items) { e in
-                            NavigationLink(value: e.id) {
-                                KoeHistoryRow(entry: e)
-                            }
-                            .listRowBackground(KoeTheme.surface)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {  // 会議の議事録を指の勢いで消さない
-                                Button(role: .destructive) {
-                                    history.delete(e.id)
-                                } label: {
-                                    Label("削除", systemImage: "trash")
+                            if selecting {
+                                selectRow(e)
+                            } else {
+                                NavigationLink(value: e.id) {
+                                    KoeHistoryRow(entry: e)
                                 }
-                            }
-                            .contextMenu {
-                                if !e.text.isEmpty {
-                                    Button {
-                                        copy(e.text)
+                                .listRowBackground(KoeTheme.surface)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {  // 会議の議事録を指の勢いで消さない
+                                    Button(role: .destructive) {
+                                        history.delete(e.id)
                                     } label: {
-                                        Label("コピー", systemImage: "doc.on.doc")
-                                    }
-                                    ShareLink(item: e.text, subject: Text(e.shareTitle)) {
-                                        Label("共有", systemImage: "square.and.arrow.up")
+                                        Label("削除", systemImage: "trash")
                                     }
                                 }
-                                Button(role: .destructive) {
-                                    history.delete(e.id)
-                                } label: {
-                                    Label("削除", systemImage: "trash")
+                                .contextMenu {
+                                    if !e.text.isEmpty {
+                                        Button {
+                                            copy(e.text)
+                                        } label: {
+                                            Label("コピー", systemImage: "doc.on.doc")
+                                        }
+                                        ShareLink(item: e.text, subject: Text(e.shareTitle)) {
+                                            Label("共有", systemImage: "square.and.arrow.up")
+                                        }
+                                    }
+                                    Button(role: .destructive) {
+                                        history.delete(e.id)
+                                    } label: {
+                                        Label("削除", systemImage: "trash")
+                                    }
                                 }
                             }
                         }
@@ -97,12 +109,66 @@ struct KoeHistorySheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        onBack()
-                    } label: {
-                        Label("最新", systemImage: "chevron.left")
+                    if selecting {
+                        let all = Set(filtered.map(\.id))
+                        Button(chosen.isSuperset(of: all) && !all.isEmpty ? "選択を解除" : "すべて選択") {
+                            chosen = chosen.isSuperset(of: all) ? [] : all
+                        }
+                        .tint(KoeTheme.idle)
+                    } else {
+                        Button {
+                            onBack()
+                        } label: {
+                            Label("最新", systemImage: "chevron.left")
+                        }
+                        .tint(KoeTheme.idle)
                     }
-                    .tint(KoeTheme.idle)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if selecting {
+                        Button("完了") { endSelecting() }
+                            .fontWeight(.semibold)
+                            .tint(KoeTheme.idle)
+                    } else {
+                        Menu {
+                            Button {
+                                selecting = true
+                            } label: {
+                                Label("選択して削除", systemImage: "checkmark.circle")
+                            }
+                            .disabled(history.items.isEmpty)
+                            Picker("並び順", selection: $oldestFirst) {
+                                Label("新しい順", systemImage: "arrow.down").tag(false)
+                                Label("古い順", systemImage: "arrow.up").tag(true)
+                            }
+                        } label: {
+                            Label("並び順と選択", systemImage: "ellipsis.circle")
+                        }
+                        .tint(KoeTheme.idle)
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if selecting {
+                    Button(role: .destructive) {
+                        confirmDelete = true
+                    } label: {
+                        Label(chosen.isEmpty ? "削除する履歴を選んでください" : "\(chosen.count) 件を削除", systemImage: "trash")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.red)
+                    .disabled(chosen.isEmpty)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(KoeTheme.background)
+                }
+            }
+            .confirmationDialog("\(chosen.count) 件の履歴を削除します。元に戻せません。", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("\(chosen.count) 件を削除", role: .destructive) {
+                    for id in chosen { history.delete(id) }
+                    endSelecting()
                 }
             }
         }
@@ -111,6 +177,30 @@ struct KoeHistorySheet: View {
         .sensoryFeedback(.success, trigger: toast) { _, new in new != nil }
         .presentationBackground(KoeTheme.background)
         .presentationDragIndicator(.visible)
+    }
+
+    /// 選んでいるときの 1 行: 押すと選ぶ・外す（全文の画面へは進まない）
+    private func selectRow(_ e: KoeEntry) -> some View {
+        let on = chosen.contains(e.id)
+        return Button {
+            if on { chosen.remove(e.id) } else { chosen.insert(e.id) }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(on ? KoeTheme.idle : KoeTheme.textTertiary)
+                KoeHistoryRow(entry: e)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(KoeTheme.surface)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func endSelecting() {
+        selecting = false
+        chosen = []
     }
 
     private func copy(_ text: String) {

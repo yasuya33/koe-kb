@@ -65,7 +65,8 @@ struct KoeSettingsSheet: View {
                     row("保存と待機", symbol: "folder", detail: saveSummary) { savePage }
                     row("キーボード", symbol: "keyboard", detail: "入力方法・ライブ変換・フリック") { keyboardPage }
                     row("見た目", symbol: "circle.lefthalf.filled", detail: appearanceName) { appearancePage }
-                    row("使い方", symbol: "questionmark.circle", detail: "キーボード・議事録・背面タップ") { guidePage }
+                    row("ワンタッチ録音", symbol: "hand.tap", detail: "背面タップ・アクションボタンで録音") { KoeLaunchGuideView() }
+                    row("使い方", symbol: "questionmark.circle", detail: "キーボード・議事録・履歴") { guidePage }
                     row("ヘルプとフィードバック", symbol: "lifepreserver", detail: "よくある質問・お問い合わせ・リセット") { troublePage }
                 }
             }
@@ -833,9 +834,14 @@ struct KoeSettingsSheet: View {
                             ? "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。録音しながら区切りごとに要約を進め、止めると要点・決まったこと・やることにまとめます。左へめくった履歴の「形を変える」で、あとから箇条書き・要約・メールにしたり、原文に戻したりできます。"
                             : "モードで「議事録」を選び、中央のボタンで録音（最長 3 時間）。止めると PC が議事録にまとめます。そのまま録っておき、あとで履歴の「形を変える」から議事録にもできます。共有は履歴から。")
             KoeGuideRow(symbol: "rectangle.on.rectangle", title: "履歴",
-                        text: "最初のページは最新の文字起こしだけです。左へめくると履歴が出て、検索・コピー・共有・形を変える（長押しでメニュー）ができます。")
-            KoeGuideRow(symbol: "hand.tap", title: "背面タップ",
-                        text: "設定 → アクセシビリティ → タッチ → 背面タップ →「KoeStyle で録音 / 停止」。結果はクリップボードと通知に届きます。")
+                        text: "最初のページは最新の文字起こしだけです。左へめくると履歴が出て、検索・コピー・共有・形を変える（長押しでメニュー）ができます。右上のメニューで並び順（新しい順・古い順）を変えたり、「選択して削除」でまとめて消したりできます。")
+            NavigationLink {
+                KoeLaunchGuideView()
+            } label: {
+                KoeGuideRow(symbol: "hand.tap", title: "背面タップ・アクションボタン",
+                            text: "KoeStyle を開かずに録音できます。設定のしかたを順に案内します。結果はクリップボードと通知に届きます。")
+            }
+            .listRowBackground(KoeTheme.surface)
             KoeGuideRow(symbol: "capsule.portrait", title: "Dynamic Island",
                         text: "長押しで停止・待機の終了ができます。ロック画面にも同じボタンが出ます。")
             KoeGuideRow(symbol: "lock.open", title: "キーボードの追加とフルアクセス",
