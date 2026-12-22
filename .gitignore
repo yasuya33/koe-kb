@@ -37,3 +37,13 @@ xcuserdata/
 
 # End of https://www.toptal.com/developers/gitignore/api/xcode
 dist/
+
+# fastlane（App Store Connect へストアの文言・画像を上げる）
+/build/fastlane/
+/fastlane/README.md
+/fastlane/report.xml
+/fastlane/Preview.html
+/fastlane/test_output/
+# App Store Connect の API キー（秘密情報）。GitHub の Secrets にだけ置く
+*.p8
+asc_api_key.json

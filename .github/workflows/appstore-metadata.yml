@@ -1,0 +1,66 @@
+# koe-kb: App Store のページの文言とスクリーンショットを、fastlane deliver で App Store Connect へ上げる。
+# 元のファイルは docs/store/listing/（文言 ja/*.txt と screenshots/ja/NN_iphone69.png）。手順は docs/store/listing/README.md。
+# - PR: 上限（字数・バイト数）と画像の大きさを確かめるだけ。App Store Connect には何も送らない（Secrets も使わない）
+# - main への push では上げない（App Store Connect へ送るのは手で押したときだけ）
+# - 手で（Actions → appstore-metadata → Run workflow）: 文言を上げる。「画像も上げる」に印を付けたときだけ画像も入れ替える
+# 審査への提出はしない（App Store Connect で中身を見てから手で押す）。プレビュー動画も手で上げる。
+# 使う Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8（release.yml と同じもの。キーの役割は App Manager 以上が要る）。
+# 文言と画像を上げるだけなら Xcode は要らないので、ubuntu で動かす。
+name: appstore-metadata
+on:
+  pull_request:
+    paths:
+      - 'docs/store/listing/ja/**'
+      - 'docs/store/listing/screenshots/ja/**'
+      - 'fastlane/**'
+      - 'Gemfile'
+      - 'Gemfile.lock'
+      - '.github/workflows/appstore-metadata.yml'
+  workflow_dispatch:
+    inputs:
+      screenshots:
+        description: "画像も上げる（今ある画像を docs/store/listing/screenshots/ja/NN_iphone69.png で入れ替える）"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: appstore-metadata-${{ github.event_name == 'pull_request' && github.ref || 'upload' }}
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+      - name: 文言の上限と画像の大きさを確かめる（App Store Connect には送らない）
+        env:
+          FASTLANE_SKIP_UPDATE_CHECK: '1'
+          FASTLANE_OPT_OUT_USAGE: '1'
+        run: bundle exec fastlane ios check_store_listing
+
+  upload:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+      - name: App Store Connect へ上げる（審査には出さない）
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          FASTLANE_SKIP_UPDATE_CHECK: '1'
+          FASTLANE_OPT_OUT_USAGE: '1'
+          SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.screenshots }}
+        run: |
+          bundle exec fastlane ios upload_store_listing screenshots:"$SCREENSHOTS"
