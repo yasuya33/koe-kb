@@ -1,7 +1,7 @@
 # koe-kb: App Store のページの文言とスクリーンショットを、fastlane deliver で App Store Connect へ上げる。
 # 元のファイルは docs/store/listing/（文言 ja/*.txt と screenshots/ja/NN_iphone69.png）。手順は docs/store/listing/README.md。
 # - PR: 上限（字数・バイト数）と画像の大きさを確かめるだけ。App Store Connect には何も送らない（Secrets も使わない）
-# - main への push（ja/*.txt が変わったとき）: 文言だけを「提出準備中」のバージョンへ上げる。そのバージョンが無ければ何もしないで終わる
+# - main への push では上げない（App Store Connect へ送るのは手で押したときだけ）
 # - 手で（Actions → appstore-metadata → Run workflow）: 文言を上げる。「画像も上げる」に印を付けたときだけ画像も入れ替える
 # 審査への提出はしない（App Store Connect で中身を見てから手で押す）。プレビュー動画も手で上げる。
 # 使う Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8（release.yml と同じもの。キーの役割は App Manager 以上が要る）。
@@ -16,10 +16,6 @@ on:
       - 'Gemfile'
       - 'Gemfile.lock'
       - '.github/workflows/appstore-metadata.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'docs/store/listing/ja/**'
   workflow_dispatch:
     inputs:
       screenshots:
@@ -66,7 +62,5 @@ jobs:
           FASTLANE_SKIP_UPDATE_CHECK: '1'
           FASTLANE_OPT_OUT_USAGE: '1'
           SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.screenshots }}
-          SKIP_IF_NO_VERSION: ${{ github.event_name == 'push' }}
         run: |
-          bundle exec fastlane ios upload_store_listing \
-            screenshots:"$SCREENSHOTS" skip_if_no_version:"$SKIP_IF_NO_VERSION"
+          bundle exec fastlane ios upload_store_listing screenshots:"$SCREENSHOTS"

@@ -90,7 +90,7 @@ KOE_FONT=~/fonts/NotoSansJP-VF.ttf python3 docs/store/listing/tools/make_ad_shot
 | いつ | 何をする |
 |---|---|
 | PR でこのフォルダが変わったとき | 字数・バイト数の上限と、画像が 1320×2868 かを確かめるだけ。App Store Connect には送らない |
-| main に `ja/*.txt` の変更が入ったとき | 文言だけを上げる。「提出準備中」のバージョンが無ければ、何もしないで終わる |
+| main に変更が入ったとき | 何もしない（App Store Connect へ送るのは、次の手で押したときだけ） |
 | 手で（Actions → appstore-metadata → Run workflow） | 文言を上げる。「画像も上げる」に印を付けたときだけ、画像も入れ替える |
 
 上げる画像は `screenshots/ja/NN_iphone69.png`（01〜06）だけです。`overview.png` と `panorama_1-3.png` は確認用なので上げません。
