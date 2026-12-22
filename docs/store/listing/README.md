@@ -15,7 +15,7 @@ KoeStyle の App Store のページに出す文言とスクリーンショット
 
 ## ファイル
 
-ファイル名は fastlane `deliver` の metadata と同じにしてあります（あとで自動化しやすいように）。
+ファイル名は fastlane `deliver` の metadata と同じにしてあります（下の「GitHub から自動で上げる」でそのまま使います）。
 
 | ファイル | App Store Connect の欄 | 上限 | 今 |
 |---|---|---|---|
@@ -78,4 +78,39 @@ KOE_FONT=~/fonts/NotoSansJP-VF.ttf python3 docs/store/listing/tools/make_ad_shot
    - **B. 版を出さずに先に出す:** 「プロダクトページの最適化」でテストを作り、広告風の 6 枚を処理案（treatment）として入れる。アイコンを変えないテストは、新しい版とは別に審査される。通ったら、その処理案を元のページに「適用」すると、全員に新しい画像が出る（適用は取り消せない）。
 4. **次の版（1.1.1）で:** 名前（そのまま）・サブタイトル・説明文・キーワード・新機能を `ja/` から貼る。
 
-どれも人の作業です。スクリプトやアプリのビルドは、App Store Connect の文言や画像を変えません。
+アプリのビルドは、App Store Connect の文言や画像を変えません。文言と画像は、手で貼るか、次の「GitHub から自動で上げる」で上げます。
+プレビュー動画と審査への提出は、どちらにしても手作業です。
+
+## GitHub から自動で上げる（fastlane deliver）
+
+`.github/workflows/appstore-metadata.yml` が、このフォルダの文言と画像を App Store Connect の「提出準備中」のバージョンへ上げます。
+中身は `fastlane/Fastfile` で、このフォルダのファイルを `build/fastlane/` に deliver の形で並べ直してから上げます（元はこのフォルダだけ）。
+文言と画像を上げるだけなので Xcode は要らず、ubuntu で動きます。審査には出しません。
+
+| いつ | 何をする |
+|---|---|
+| PR でこのフォルダが変わったとき | 字数・バイト数の上限と、画像が 1320×2868 かを確かめるだけ。App Store Connect には送らない |
+| main に `ja/*.txt` の変更が入ったとき | 文言だけを上げる。「提出準備中」のバージョンが無ければ、何もしないで終わる |
+| 手で（Actions → appstore-metadata → Run workflow） | 文言を上げる。「画像も上げる」に印を付けたときだけ、画像も入れ替える |
+
+上げる画像は `screenshots/ja/NN_iphone69.png`（01〜06）だけです。`overview.png` と `panorama_1-3.png` は確認用なので上げません。
+今の画像の中の画面は見本なので、実機の画面に作り直すまでは「画像も上げる」に印を付けないでください。
+
+### 初めて使う前に
+
+1. **API キー:** Secrets の `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8` は TestFlight の `release.yml` と同じものを使います。
+   キーの役割が「App Manager」以上でないと文言を変えられません（「Developer」では足りません）。
+   役割は App Store Connect → ユーザとアクセス → 統合 → App Store Connect API で確かめ、足りなければ App Manager のキーを作って Secrets の 3 つを入れ替えます。
+2. **上げ先のバージョン:** App Store Connect で次のバージョン（例: 1.1.1）を作り、「提出準備中」にしておきます。
+3. **1 回目は手で:** Actions → appstore-metadata → Run workflow（画像の印は外したまま）で動かし、App Store Connect で文言が入ったかを見ます。
+   ログの「上げ先:」の行に、上げたバージョンが出ます。
+4. 中身を見て良ければ、審査への提出は App Store Connect で手で押します。
+
+### 手元で確かめる（App Store Connect には送らない）
+
+```bash
+bundle install
+bundle exec fastlane ios check_store_listing
+```
+
+API キーはリポジトリに置きません（`.gitignore` で `*.p8` と `asc_api_key.json` を除いています）。

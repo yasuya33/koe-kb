@@ -1,0 +1,2 @@
+# KoeStyle のストア版の Bundle ID（Config/Store.xcconfig の KOE_BUNDLE_ID と同じ）
+app_identifier("com.koestyle")

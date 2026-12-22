@@ -1,0 +1,125 @@
+# App Store Connect へストアの文言とスクリーンショットを上げる（fastlane deliver）。
+# 文言と画像の元は docs/store/listing/ のまま。ここでは build/fastlane/ に deliver の形で並べ直してから上げる。
+# - 文言: docs/store/listing/ja/*.txt（ファイル名は deliver の metadata と同じ）
+# - 画像: docs/store/listing/screenshots/ja/NN_iphone69.png だけ（overview.png・panorama_1-3.png は確認用なので上げない）
+# 審査への提出はしない。上げた中身を App Store Connect で見てから、提出は手で押す。
+# 使い方は docs/store/listing/README.md の「GitHub から自動で上げる」。
+
+require "fileutils"
+require "fastimage"
+
+default_platform(:ios)
+
+ROOT = File.expand_path("..", __dir__)
+LISTING = File.join(ROOT, "docs/store/listing")
+STAGE = File.join(ROOT, "build/fastlane")
+LANGUAGES = %w[ja].freeze
+
+# App Store Connect の上限（keywords はバイト、ほかは字数）
+LIMITS = {
+  "name.txt" => 30,
+  "subtitle.txt" => 30,
+  "promotional_text.txt" => 170,
+  "description.txt" => 4000,
+  "release_notes.txt" => 4000
+}.freeze
+KEYWORDS_MAX_BYTES = 100
+SCREENSHOT_PATTERN = /\A\d{2}_iphone69\.png\z/
+SCREENSHOT_SIZE = [1320, 2868].freeze # iPhone 6.9 インチ（縦）
+
+platform :ios do
+  desc "文言と画像を deliver の形に並べて、上限と画像の大きさを確かめる（App Store Connect には何も送らない）"
+  lane :check_store_listing do
+    stage_store_listing
+  end
+
+  desc "文言（と、screenshots:true のときは画像）を App Store Connect の「提出準備中」のバージョンへ上げる。審査には出さない"
+  lane :upload_store_listing do |options|
+    with_screenshots = options[:screenshots].to_s == "true"
+    # true のとき、「提出準備中」のバージョンが無ければ失敗にせず何もしないで終わる（main への push で動くとき用）
+    skip_if_no_version = options[:skip_if_no_version].to_s == "true"
+
+    stage_store_listing
+
+    %w[ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8].each do |name|
+      UI.user_error!("環境変数 #{name} がありません（GitHub の Secrets を確かめてください）") if ENV[name].to_s.strip.empty?
+    end
+    api_key = app_store_connect_api_key(
+      key_id: ENV["ASC_KEY_ID"],
+      issuer_id: ENV["ASC_ISSUER_ID"],
+      key_content: ENV["ASC_KEY_P8"],
+      in_house: false
+    )
+
+    app_identifier = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
+    app = Spaceship::ConnectAPI::App.find(app_identifier)
+    UI.user_error!("App Store Connect に #{app_identifier} のアプリが見つかりません") unless app
+    version = app.get_edit_app_store_version(platform: Spaceship::ConnectAPI::Platform::IOS)
+    unless version
+      message = "App Store Connect に「提出準備中」の新しいバージョンがありません。先に App Store Connect でバージョン（例: 1.1.1）を作ってください"
+      if skip_if_no_version
+        UI.important("#{message}。今回は何も上げずに終わります")
+        next
+      end
+      UI.user_error!(message)
+    end
+    UI.message("上げ先: #{app.name} #{version.version_string}（#{version.app_store_state}）")
+    UI.message(with_screenshots ? "文言と画像を上げます（画像は今ある分を入れ替えます）" : "文言だけを上げます（画像はそのまま）")
+
+    deliver(
+      api_key: api_key,
+      app_identifier: app_identifier,
+      platform: "ios",
+      metadata_path: File.join(STAGE, "metadata"),
+      screenshots_path: File.join(STAGE, "screenshots"),
+      skip_binary_upload: true,
+      skip_app_version_update: true, # バージョン番号は App Store Connect で作ったものをそのまま使う
+      skip_screenshots: !with_screenshots,
+      overwrite_screenshots: with_screenshots,
+      submit_for_review: false,
+      automatic_release: false,
+      run_precheck_before_submit: false,
+      force: true # HTML のプレビュー確認を出さない（CI 用）
+    )
+  end
+
+  private_lane :stage_store_listing do
+    FileUtils.rm_rf(STAGE)
+    errors = []
+
+    LANGUAGES.each do |lang|
+      src = File.join(LISTING, lang)
+      dst = File.join(STAGE, "metadata", lang)
+      FileUtils.mkdir_p(dst)
+      Dir.glob(File.join(src, "*.txt")).sort.each do |path|
+        file = File.basename(path)
+        text = File.read(path, encoding: "UTF-8").sub(/\n+\z/, "")
+        if file == "keywords.txt"
+          errors << "#{lang}/#{file}: #{text.bytesize} バイト（上限 #{KEYWORDS_MAX_BYTES}）" if text.bytesize > KEYWORDS_MAX_BYTES
+          errors << "#{lang}/#{file}: 半角カンマのあとに空白があります" if text.include?(", ")
+        elsif LIMITS.key?(file) && text.length > LIMITS[file]
+          errors << "#{lang}/#{file}: #{text.length} 字（上限 #{LIMITS[file]}）"
+        end
+        File.write(File.join(dst, file), text)
+        UI.message("文言 #{lang}/#{file}: #{text.length} 字 / #{text.bytesize} バイト")
+      end
+
+      shots_src = File.join(LISTING, "screenshots", lang)
+      shots_dst = File.join(STAGE, "screenshots", lang)
+      FileUtils.mkdir_p(shots_dst)
+      shots = Dir.children(shots_src).select { |f| f.match?(SCREENSHOT_PATTERN) }.sort
+      errors << "screenshots/#{lang}: NN_iphone69.png の画像がありません" if shots.empty?
+      errors << "screenshots/#{lang}: 画像は 10 枚までです（#{shots.size} 枚）" if shots.size > 10
+      shots.each do |file|
+        path = File.join(shots_src, file)
+        size = FastImage.size(path)
+        errors << "screenshots/#{lang}/#{file}: #{size&.join('×')}（#{SCREENSHOT_SIZE.join('×')} にする）" unless size == SCREENSHOT_SIZE
+        FileUtils.cp(path, File.join(shots_dst, file))
+        UI.message("画像 #{lang}/#{file}: #{size&.join('×')}")
+      end
+    end
+
+    UI.user_error!("ストアの文言・画像に直すところがあります:\n" + errors.join("\n")) unless errors.empty?
+    UI.success("build/fastlane/ に並べました（上限と画像の大きさは OK）")
+  end
+end
