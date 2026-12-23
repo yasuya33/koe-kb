@@ -2,29 +2,22 @@
 # 1〜3 枚目は 1 枚の横長画像（パノラマ）を 3 つに切ったもの、4〜6 枚目は 1 枚ずつ。
 # 使い方: python3 make_ad_shots.py [出力先]
 #   出力先の既定は ../screenshots/ja。フォントは環境変数 KOE_FONT（Noto Sans JP の可変フォント）で指定する。
-# 見出しの文言は、このファイルの中の各スライドの部分を直す。
+# 見出しの文言は、このファイルの中の各スライドの部分を直す。電話の中の画面は app_screens.py。
 import math, os, re, sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, "make_base_shots.py")
 NOTO = os.environ.get("KOE_FONT", os.path.expanduser("~/fonts/NotoSansJP-VF.ttf"))
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "screenshots", "ja")
 os.makedirs(OUT, exist_ok=True)
 
-src = open(SRC, encoding="utf-8").read().split('# --- 出力 ---')[0]
-g = {}
-exec(src, g)
+# 電話の中の画面は app_screens.py（アプリのコードから写した再現図）
+sys.path.insert(0, HERE)
+import app_screens as screens
 
 def N(size, wght=500):
     f = ImageFont.truetype(NOTO, size); f.set_variation_by_axes([wght]); return f
-g["F"] = lambda s: N(s, 450)
 
-SW, SH = 980, 2130  # phone screen
-def screen_frame(theme, head, sub):
-    im = Image.new("RGB", (SW, SH), theme["bg"]); d = ImageDraw.Draw(im)
-    d.text((90, 48), "9:41", font=N(40, 600), fill=theme["text"])
-    return im, d, (0, 0, SW, SH)
-g["frame"] = screen_frame
+SW, SH = screens.SW, screens.SH  # phone screen
 
 def phone(screen, scale=1.0):
     b = 26; w, h = SW + 2*b, SH + 2*b
@@ -140,11 +133,11 @@ for i, (hd, sb) in enumerate(heads):
     d.text((cx, 600), sb, font=N(fs, 600), fill=(222, 216, 204), anchor="ma")
 
 # phones
-ph1 = phone(g["shot5"]().resize((SW, SH)) if False else g["shot5"](), 0.86)
+ph1 = phone(screens.screen_home_recording(), 0.86)
 place(pan, ph1, 680, 2230, angle=-7)
-ph2 = phone(g["shot1"](), 0.86)
+ph2 = phone(screens.screen_home_result(), 0.86)
 place(pan, ph2, W+680, 2270, angle=5)
-ph3 = phone(g["shot2"](), 0.86)
+ph3 = phone(screens.screen_keyboard(), 0.86)
 place(pan, ph3, 2*W+640, 2230, angle=-4)
 
 # floating chips (kept inside each slice)
@@ -166,27 +159,27 @@ for i in range(3):
     pan_rgb.crop((W*i, 0, W*(i+1), H)).save(f"{OUT}/0{i+1}_iphone69.png")
 
 # ---------------- singles 4-6 ----------------
-def single(bg_top, bg_bot, glows, head, sub, shot, angle, cards, fg=PAPER, subfg=(240, 232, 220)):
+def single(bg_top, bg_bot, glows, head, sub, shot, angle, cards, fg=PAPER, subfg=(240, 232, 220), cy=2150):
     c = vgrad((W, H), bg_top, bg_bot)
     for gx, gy, gr, gc, ga in glows: glow(c, gx, gy, gr, gc, ga)
     d = ImageDraw.Draw(c)
     d.text((W//2, 190), "KoeStyle", font=N(46, 700), fill=subfg, anchor="ma")
     y = headline(d, W//2, 290, head, 150, fg)
     d.text((W//2, y+30), sub, font=N(58, 600), fill=subfg, anchor="ma")
-    place(c, phone(shot, 0.84), W//2+30, 2150, angle=angle)
+    place(c, phone(shot, 0.84), W//2+30, cy, angle=angle)
     d = ImageDraw.Draw(c)
     for (x, y0, txt, fgc, bgc) in cards:
         pill(d, x, y0, txt, N(54, 800), fgc, bgc)
     return c.convert("RGB")
 
 s4 = single((150, 48, 30), (204, 82, 52), [(1100, 1300, 500, GOLD, 90), (200, 2500, 600, (120, 20, 10), 120)],
-            ["長い会議も、", "議事録に。"], "要点・決まったこと・やることに整理", g["shot3"](), 4,
-            [(60, 1060, "要点", VERM, PAPER), (800, 1130, "決まったこと", VERM, PAPER), (60, 2500, "やること", VERM, PAPER)])
+            ["長い会議も、", "議事録に。"], "決まったこと・やること・未決を整理", screens.screen_minutes(), 4,
+            [(60, 1060, "概要", VERM, PAPER), (800, 1130, "決まったこと", VERM, PAPER), (60, 2500, "やること", VERM, PAPER)])
 s5 = single((0, 92, 140), (0, 140, 196), [(250, 1200, 520, AQUA2, 120), (1150, 2600, 600, (0, 50, 90), 140)],
-            ["あとから、", "メールの文にも。"], "履歴から、箇条書きや要約に作り直せる", g["shot4"](), -4,
-            [(860, 1080, "箇条書き", AQUA, PAPER), (60, 1150, "要約", AQUA, PAPER), (950, 2480, "メール", AQUA, PAPER)])
+            ["あとから、", "メールの文にも。"], "履歴から、箇条書きや要約に作り直せる", screens.screen_restyle(), -4,
+            [(860, 900, "箇条書き", AQUA, PAPER), (60, 980, "要約", AQUA, PAPER), (60, 2330, "メール", AQUA, PAPER)], cy=1880)
 s6 = single((14, 14, 17), (30, 30, 36), [(660, 1700, 620, VERM, 90), (1200, 600, 400, AQUA, 70)],
-            ["声も文章も、", "iPhoneの中で。"], "標準の設定なら、外に送りません", g["shot5"](), 0,
+            ["声も文章も、", "iPhoneの中で。"], "標準の設定なら、外に送りません", screens.screen_consent(), 0,
             [(60, 1030, "端末の中で文字起こし", INK, PAPER), (440, 1160, "クラウドのAIは同意してから", PAPER, VERM)], fg=PAPER, subfg=(200, 196, 186))
 for i, im in enumerate([s4, s5, s6], 4): im.save(f"{OUT}/0{i}_iphone69.png")
 
