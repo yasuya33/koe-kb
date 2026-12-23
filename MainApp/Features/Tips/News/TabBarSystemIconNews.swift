@@ -12,13 +12,6 @@ struct TabBarSystemIconNews: View {
             TipsContentParagraph {
                 Text("また、よく使うアイテムは「ピン留め」できるようになりました")
             }
-            CenterAlignedView {
-                Image(.tabBar1)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: MainAppDesign.imageMaximumWidth)
-            }
-            .listRowSeparator(.hidden, edges: .bottom)
             NavigationLink("タブバーを編集") {
                 EditingTabBarView(manager: $keyboardConfiguration.custardManager)
             }

@@ -15,8 +15,6 @@ import enum UIKit.UIDeviceOrientation
 import class UIKit.UIWindowScene
 
 enum MainAppDesign {
-    static let imageMaximumWidth: Double = 500
-
     @MainActor static var keyboardOrientation: KeyboardOrientation {
         if UIDevice.current.userInterfaceIdiom == .phone {
             return .vertical

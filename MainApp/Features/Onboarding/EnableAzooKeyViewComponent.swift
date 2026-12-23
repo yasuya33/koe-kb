@@ -88,18 +88,3 @@ struct EnableAzooKeyViewButton: View {
         }
     }
 }
-
-struct EnableAzooKeyViewImage: View {
-    private let resource: ImageResource
-    init(_ resource: ImageResource) {
-        self.resource = resource
-    }
-
-    var body: some View {
-        Image(resource)
-            .resizable()
-            .scaledToFit()
-            .cornerRadius(2)
-            .frame(maxWidth: MainAppDesign.imageMaximumWidth)
-    }
-}

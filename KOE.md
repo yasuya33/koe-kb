@@ -15,7 +15,8 @@
 
 - 名前・バンドル ID・App Group は koe 用（`com.yasuya.koekb`、`group.com.yasuya.koekb`）に変えた。無料 Apple ID では使えない Associated Domains（azooKey のカスタムキー共有用リンク）は外した。
 - 本家との差分を小さく保つため、azooKey 側のファイルの変更は最小限（タブバーの既定、キーボードのライフサイクルに 3 行、`action` と `variableStates` の private 外し、表示名・ID・entitlements、お知らせを空にする 1 行、本体のタブとチュートリアルを外す `AppRootView.swift`・`AppTabView.swift`、ストア版のために `SharedStore` の App Group を Info.plist から・キーボードの Bundle ID を本体の Bundle ID から作る 2 行、Custard の `launch_application` の URL スキーム 1 行、ストア版で上流の Google フォームへ送らないための `ReportSubmissionHelper.swift`・`KeyboardActionManager+Reporting.swift` の `#if`・`ResultBar.swift` のメニューの `if`・`sendSharedWord` の 1 行、ストア版で azooKey のロゴを出さない `TabBarButton.swift`・`OpenSourceSoftwaresLicenseView.swift` の数行、`InfoPlist.xcstrings` の英語の連絡先の説明文から azooKey を外した 1 行、`scripts/app-store-release.sh` の `-xcconfig`・Team ID）。
-- 本体アプリは「声」の画面だけ。azooKey の使い方・着せ替え・拡張・設定のタブ、初回のチュートリアル、キーボードと本体のお知らせ（`AzooKeyMessageProvider.messages` を空に）は出さない。azooKey の設定で触れるのは、声の設定シートの「入力方法」（日本語・英語のフリック / ローマ字）だけ。新しく入れた場合、ほかは既定になる。以前に azooKey の画面で変えた値（ライブ変換・Zenzai など）は残り、画面からは戻せない。azooKey の画面のコードは本家との差分を小さくするため消さずに残している（カスタムタブのファイルを開いたときの読み込み画面と、本家の UI テストも残っている。UI テストは消したタブを前提にしているので失敗する）。
+- 容量を減らすため、azooKey の説明画像と Zenzai（zenz・llama.cpp）は外した（Zenzai の設定がオンで残っていても使わない）。ストア版はさらに、古い iOS 用の絵文字なども `Config/Store.xcconfig` の `EXCLUDED_SOURCE_FILE_NAMES` で外している。内訳は [docs/app_size.md](docs/app_size.md)。
+- 本体アプリは「声」の画面だけ。azooKey の使い方・着せ替え・拡張・設定のタブ、初回のチュートリアル、キーボードと本体のお知らせ（`AzooKeyMessageProvider.messages` を空に）は出さない。azooKey の設定で触れるのは、声の設定シートの「入力方法」（日本語・英語のフリック / ローマ字）だけ。新しく入れた場合、ほかは既定になる。以前に azooKey の画面で変えた値（ライブ変換など）は残り、画面からは戻せない。azooKey の画面のコードは本家との差分を小さくするため消さずに残している（カスタムタブのファイルを開いたときの読み込み画面と、本家の UI テストも残っている。UI テストは消したタブを前提にしているので失敗する）。
 
 ## 文字起こしの場所（この iPhone / 自宅 PC）
 - 設定シートの「文字起こしの場所」で選ぶ（`KoeSettings.usesDevice`）。**選んでいなければ、PC の URL があれば PC、無ければこの iPhone。** 個人版もストア版も同じ作りで、PC の URL を設定済みの個人版は今までどおり PC を使う。

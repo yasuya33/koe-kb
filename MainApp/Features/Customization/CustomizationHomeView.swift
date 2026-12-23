@@ -22,8 +22,6 @@ struct CustomizationHomeView: View {
             NavigationStack(path: $path) {
                 Form {
                     Section(header: Text("カスタムタブ")) {
-                        ImageSlideshowView(pictures: [.custard1, .custard2, .custard3])
-                            .listRowSeparator(.hidden, edges: .bottom)
                         Text("好きな文字や文章を並べたオリジナルのタブを作成することができます。")
                         NavigationLink("カスタムタブの管理") {
                             ManageCustardView(manager: $keyboardConfiguration.custardManager) {
@@ -46,13 +44,6 @@ struct CustomizationHomeView: View {
                     }
 
                     Section(header: Text("タブバー")) {
-                        CenterAlignedView {
-                            Image(.tabBar1)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(maxWidth: MainAppDesign.imageMaximumWidth)
-                        }
-                        .listRowSeparator(.hidden, edges: .bottom)
                         Text("カスタムタブを使うにはタブバーを利用します。")
                         DisclosureGroup("使い方") {
                             Text("あずきのマークを押すと表示されます。")

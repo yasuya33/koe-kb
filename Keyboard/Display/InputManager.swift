@@ -102,8 +102,6 @@ final class InputManager {
 
     private static let memoryDirectoryURL = (try? FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: false)) ?? sharedContainerURL
     private static let sharedContainerURL = SharedStore.containerURL
-    private static let zenzSmallWeightURL = Bundle.main.bundleURL.appendingPathComponent("zenz-v3.2-small-gguf/ggml-model-Q5_K_M.gguf", isDirectory: false)
-    private static let zenzXsmallWeightURL = Bundle.main.bundleURL.appendingPathComponent("zenz-v3.2-xsmall-gguf/ggml-model-Q5_K_M.gguf", isDirectory: false)
 
     @MainActor private func getConvertRequestOptions(inputStylePreference: InputStyle? = nil) -> ConvertRequestOptions {
         let requireJapanesePrediction: Bool
@@ -131,25 +129,6 @@ final class InputManager {
             providers.append(.typography)
         }
 
-        let zenzaiMode: ConvertRequestOptions.ZenzaiMode
-        @KeyboardSetting(.zenzaiEnable) var zenzaiToggle
-        if zenzaiToggle {
-            @KeyboardSetting(.zenzaiEffort) var effort
-            let (inferenceLimit, weightURL): (Int, URL) = switch effort {
-            case .high: (3, Self.zenzSmallWeightURL)
-            case .medium: (1, Self.zenzSmallWeightURL)
-            case .low: (2, Self.zenzXsmallWeightURL)
-            }
-            zenzaiMode = .on(
-                weight: weightURL,
-                inferenceLimit: inferenceLimit,
-                personalizationMode: nil,
-                versionDependentMode: .v3(.init(leftSideContext: self.getSurroundingText().leftText, maxLeftSideContextLength: 20))
-            )
-        } else {
-            zenzaiMode = .off
-        }
-
         return ConvertRequestOptions(
             N_best: 10,
             requireJapanesePrediction: .autoMix,
@@ -166,7 +145,6 @@ final class InputManager {
             sharedContainerURL: Self.sharedContainerURL,
             textReplacer: self.textReplacer,
             specialCandidateProviders: providers,
-            zenzaiMode: zenzaiMode,
             metadata: .init(versionString: "azooKey version " + (SharedStore.currentAppVersion?.description ?? "Unknown")))
     }
 
