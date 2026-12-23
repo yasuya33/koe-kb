@@ -119,3 +119,7 @@ bundle exec fastlane ios check_store_listing
 ```
 
 API キーはリポジトリに置きません（`.gitignore` で `*.p8` と `asc_api_key.json` を除いています）。
+
+## ヘッダー画像
+
+`tools/make_header.py` で `header/ja/header_3840x1646.png` を作る。GitHub の appstore-metadata を手で実行し、「ヘッダー画像も上げる」に印を付けると「提出準備中」のバージョンに上がる（審査には出さない）。

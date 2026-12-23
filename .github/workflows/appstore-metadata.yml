@@ -3,6 +3,7 @@
 # - PR: 上限（字数・バイト数）と画像の大きさを確かめるだけ。App Store Connect には何も送らない（Secrets も使わない）
 # - main への push では上げない（App Store Connect へ送るのは手で押したときだけ）
 # - 手で（Actions → appstore-metadata → Run workflow）: 文言を上げる。「画像も上げる」に印を付けたときだけ画像も入れ替える
+#   「ヘッダー画像も上げる」に印を付けたときは、製品ページ上部の画像（docs/store/listing/header/ja/）も置き換える
 # 審査への提出はしない（App Store Connect で中身を見てから手で押す）。プレビュー動画も手で上げる。
 # 使う Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8（release.yml と同じもの。キーの役割は App Manager 以上が要る）。
 # 文言と画像を上げるだけなら Xcode は要らないので、ubuntu で動かす。
@@ -12,6 +13,7 @@ on:
     paths:
       - 'docs/store/listing/ja/**'
       - 'docs/store/listing/screenshots/ja/**'
+      - 'docs/store/listing/header/**'
       - 'fastlane/**'
       - 'Gemfile'
       - 'Gemfile.lock'
@@ -20,6 +22,10 @@ on:
     inputs:
       screenshots:
         description: "画像も上げる（今ある画像を docs/store/listing/screenshots/ja/NN_iphone69.png で入れ替える）"
+        type: boolean
+        default: false
+      header:
+        description: "ヘッダー画像も上げる（製品ページ上部。今ある分は置き換える）"
         type: boolean
         default: false
 permissions:
@@ -62,5 +68,6 @@ jobs:
           FASTLANE_SKIP_UPDATE_CHECK: '1'
           FASTLANE_OPT_OUT_USAGE: '1'
           SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.screenshots }}
+          HEADER: ${{ github.event_name == 'workflow_dispatch' && inputs.header }}
         run: |
-          bundle exec fastlane ios upload_store_listing screenshots:"$SCREENSHOTS"
+          bundle exec fastlane ios upload_store_listing screenshots:"$SCREENSHOTS" header:"$HEADER"

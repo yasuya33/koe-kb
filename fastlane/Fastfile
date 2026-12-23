@@ -26,6 +26,9 @@ LIMITS = {
 KEYWORDS_MAX_BYTES = 100
 SCREENSHOT_PATTERN = /\A\d{2}_iphone69\.png\z/
 SCREENSHOT_SIZE = [1320, 2868].freeze # iPhone 6.9 インチ（縦）
+HEADER = File.join(LISTING, "header/ja/header_3840x1646.png") # 製品ページ上部（tools/make_header.py で作る）
+HEADER_SIZE = [3840, 1646].freeze
+HEADER_TYPE = "PRODUCT_PAGE_HEADER_ASSET"
 
 platform :ios do
   desc "文言と画像を deliver の形に並べて、上限と画像の大きさを確かめる（App Store Connect には何も送らない）"
@@ -33,9 +36,27 @@ platform :ios do
     stage_store_listing
   end
 
-  desc "文言（と、screenshots:true のときは画像）を App Store Connect の「提出準備中」のバージョンへ上げる。審査には出さない"
+  # ヘッダーを置ける先（placement group）の ID は固定でないので、Apple の参照データから毎回引く
+  private_lane :header_placements do
+    ref = Spaceship::ConnectAPI::AppAssetLibraryRefDatum.all.first
+    UI.user_error!("App Store Connect から素材の参照データを取れません") unless ref
+    feature = Array(ref.features).find { |x| x["featureId"] == "APP_STORE_VERSIONS" }
+    policy = Array(feature&.dig("placementPolicies")).find { |x| x["placementType"] == HEADER_TYPE }
+    limited = Array(policy&.dig("groupLimits")).select { |g| g["maxCount"].to_i > 0 }.flat_map { |g| Array(g["groupIds"]) }
+    type = Array(ref.placement_types).find { |x| x["placementTypeId"] == HEADER_TYPE }
+    mapped = Array(type&.dig("specMappings")).map { |m| m["placementGroupId"] }
+    valid = (limited & mapped).uniq
+    iphone = valid.grep(/IPHONE/i)
+    # 別の端末向けに置かないよう、iPhone と分かる先が無ければ広げずに止める
+    UI.user_error!("iPhone 向けのヘッダーの上げ先が分かりません（候補: #{valid.join(', ')}）") if iphone.empty?
+    UI.message("ヘッダーの上げ先: #{iphone.join(', ')}（候補: #{valid.join(', ')}）")
+    iphone.map { |g| { locale: "ja", path: HEADER, placement_type: HEADER_TYPE, placement_group: g } }
+  end
+
+  desc "文言（と、screenshots:true のときは画像、header:true のときはヘッダー画像）を App Store Connect の「提出準備中」のバージョンへ上げる。審査には出さない"
   lane :upload_store_listing do |options|
     with_screenshots = options[:screenshots].to_s == "true"
+    with_header = options[:header].to_s == "true"
     # true のとき、「提出準備中」のバージョンが無ければ失敗にせず何もしないで終わる（main への push で動くとき用）
     skip_if_no_version = options[:skip_if_no_version].to_s == "true"
 
@@ -65,8 +86,12 @@ platform :ios do
     end
     UI.message("上げ先: #{app.name} #{version.version_string}（#{version.app_store_state}）")
     UI.message(with_screenshots ? "文言と画像を上げます（画像は今ある分を入れ替えます）" : "文言だけを上げます（画像はそのまま）")
+    UI.message("ヘッダー画像も上げます（今ある分は置き換えます）") if with_header
+
+    header_options = with_header ? { creative_assets: header_placements, overwrite_creative_assets: true } : {}
 
     deliver(
+      **header_options,
       api_key: api_key,
       app_identifier: app_identifier,
       platform: "ios",
@@ -118,6 +143,9 @@ platform :ios do
         UI.message("画像 #{lang}/#{file}: #{size&.join('×')}")
       end
     end
+
+    size = File.file?(HEADER) ? FastImage.size(HEADER) : nil
+    errors << "header: #{size&.join('×') || 'ファイルがありません'}（#{HEADER_SIZE.join('×')} にする）" unless size == HEADER_SIZE
 
     UI.user_error!("ストアの文言・画像に直すところがあります:\n" + errors.join("\n")) unless errors.empty?
     UI.success("build/fastlane/ に並べました（上限と画像の大きさは OK）")
