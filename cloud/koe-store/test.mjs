@@ -1,7 +1,8 @@
 // koe-store のテスト（node test.mjs）。Apple の根の代わりに自前の根で、取引の JWS と App Attest を作って確かめる
 import assert from "node:assert";
 import * as x509 from "@peculiar/x509";
-import { makeWorker } from "./worker.js";
+import { readFileSync } from "node:fs";
+import { makeWorker, needsPolish, whisperText } from "./worker.js";
 
 x509.cryptoProvider.set(crypto);
 const alg = { name: "ECDSA", namedCurve: "P-256", hash: "SHA-256" };
@@ -82,8 +83,14 @@ const KV = {
 const env = { OPENAI_API_KEY: "sk", ID_SALT: "salt", TEAM_ID: TEAM, ADMIN_TOKEN: "admin", KOE_USAGE: KV, DAY_SECONDS: "100", MONTH_SECONDS: "1000", CHAT_LIMIT: "2" };
 let upstream = 0;
 let nextUsage = null; // OpenAI が返す使用量（試すときだけ入れる）
-globalThis.fetch = async (url) => {
+const sent = []; // 外へ送った先と中身
+let nextGroq = null; // Groq の返事（関数。無ければ 500）
+let chatDown = false;
+globalThis.fetch = async (url, init) => {
   upstream++;
+  sent.push({ url, body: init.body });
+  if (url.includes("groq.com")) return nextGroq ? nextGroq() : new Response("", { status: 500 });
+  if (chatDown && url.includes("chat")) return new Response("", { status: 500 });
   const usage = nextUsage;
   nextUsage = null;
   if (url.includes("transcriptions")) return new Response(JSON.stringify({ text: "こんにちは", ...(usage ? { usage } : {}) }));
@@ -321,14 +328,127 @@ const sendAs = (u, path, o = {}) => send(path, { ...o, d: u.d, jwsText: u.jwsTex
   assert.equal(read, false, "本文を読んでいない");
 }
 
+// 後継のモデルの呼び方（languages[]、考える時間なし、temperature なし）
+{
+  const u = await newUser("2000000607");
+  env.MONTH_SECONDS = "100000";
+  await sendAs(u, "/transcribe", { body: audio(), seconds: 1 });
+  let f = sent.at(-1).body;
+  assert.deepEqual([f.get("model"), f.get("languages[]"), f.get("language")], ["gpt-transcribe", "ja", null]);
+  await sendAs(u, "/chat", { body: JSON.stringify({ instructions: "i", prompt: "p" }) });
+  const b = JSON.parse(sent.at(-1).body);
+  assert.deepEqual([b.model, b.reasoning_effort, b.temperature], ["gpt-6-luna", "none", undefined]);
+  env.TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe";
+  await sendAs(u, "/transcribe", { body: audio(), seconds: 1 });
+  f = sent.at(-1).body;
+  assert.deepEqual([f.get("languages[]"), f.get("language")], [null, "ja"], "前のモデルに戻せる");
+  delete env.TRANSCRIBE_MODEL;
+}
+// 1 往復: 文字起こしに続けて整形もする
+{
+  const u = await newUser("2000000608");
+  const spoken = "えーと、明日の会議は三時からです";
+  const form = (o = {}) => { const f = audio(); for (const [k, x] of Object.entries(o)) f.append(k, x); return f; };
+  const go = async (o) => (await sendAs(u, "/transcribe", { body: form(o), seconds: 5 })).json();
+  const orig = globalThis.fetch;
+  let heard = spoken;
+  globalThis.fetch = async (url, init) => { const x = await orig(url, init); return url.includes("openai.com/v1/audio") ? new Response(JSON.stringify({ text: heard })) : x; };
+  o = await go({ polish: "整えて" });
+  assert.deepEqual([o.text, o.polished], [spoken, "整えた"]);
+  for (const k of ["receive", "check", "transcribe", "polish", "save"]) assert.equal(typeof o.ms[k], "number", k);
+  const row = JSON.parse([...kv].filter(([k]) => k.startsWith("m:")).at(-1)[1].v);
+  assert.deepEqual([row.s, row.f, row.c], [5, 1, 1], "秒数と整形の回数を 1 回で記録");
+  assert.equal((await go()).polished, null, "頼まれなければ整形しない（前の版のアプリ）");
+  heard = "明日は三時です。";
+  let n = upstream;
+  assert.equal((await go({ polish: "整えて" })).polished, null, "直す所の無い短い文");
+  assert.equal(upstream, n + 1);
+  heard = spoken;
+  chatDown = true;
+  o = await go({ polish: "整えて" });
+  assert.deepEqual([o.text, o.polished], [spoken, null], "整形が失敗しても文字起こしは返す");
+  chatDown = false;
+  env.DAY_CHAT_LIMIT = "1";
+  assert.equal((await go({ polish: "整えて" })).polished, null, "整形の上限を超えたら文字起こしだけ");
+  delete env.DAY_CHAT_LIMIT;
+  assert.equal((await sendAs(u, "/transcribe", { body: form({ polish: "あ".repeat(4001) }), seconds: 1 })).status, 400);
+
+  // Groq: 同意（groq=1）と鍵の両方があるときだけ
+  const groqUsed = () => sent.at(-1).url.includes("groq.com");
+  await go({ groq: "1" });
+  assert.ok(!groqUsed(), "鍵が無ければ OpenAI");
+  env.GROQ_API_KEY = "gk";
+  nextGroq = () => new Response(JSON.stringify({ text: "はい。", duration: 2, segments: [{ text: "はい。", no_speech_prob: 0.01, avg_logprob: -0.2 }] }));
+  await go();
+  assert.ok(!groqUsed(), "同意が無ければ Groq に送らない");
+  o = await go({ groq: "1" });
+  assert.deepEqual([o.text, o.by, groqUsed()], ["はい。", "groq", true]);
+  for (const bad of [null, () => { throw new Error("down"); }, () => new Response("{}")]) {
+    nextGroq = bad;
+    o = await go({ groq: "1" });
+    assert.deepEqual([o.text, o.by], [spoken, "openai"], "Groq が失敗したら OpenAI");
+  }
+  delete env.GROQ_API_KEY;
+  globalThis.fetch = orig;
+}
+// KV に書けない間は、外部の AI を呼び続けない。書けるようになったら元に戻る
+{
+  const u = await newUser("2000000609");
+  const put = KV.put;
+  const chatOnce = () => sendAs(u, "/chat", { body: JSON.stringify({ instructions: "i", prompt: "p" }) });
+  KV.put = async () => { throw new Error("kv down"); };
+  assert.equal((await chatOnce()).status, 200, "最初の 1 回は、料金のかかった結果を返す");
+  const n = upstream;
+  assert.equal((await chatOnce()).status, 503);
+  assert.equal((await chatOnce()).status, 503);
+  assert.equal(upstream, n, "書けない間は送らない");
+  KV.put = put;
+  assert.equal((await chatOnce()).status, 200);
+}
+// 記録を待たずに返すのは、続けて /chat が来ないときだけ
+{
+  const u = await newUser("2000000610");
+  const waits = [];
+  const realCall = worker.fetch;
+  worker.fetch = (req, e) => realCall(req, e, { waitUntil: (p) => waits.push(p) });
+  const f = (polish) => { const x = audio(); if (polish) x.append("polish", "整えて"); return x; };
+  await sendAs(u, "/transcribe", { body: f(false), seconds: 1 });
+  assert.equal(waits.length, 1, "回数だけ（使用量は待った）");
+  await sendAs(u, "/transcribe", { body: f(true), seconds: 1 });
+  assert.equal(waits.length, 3, "回数と使用量");
+  await Promise.all(waits);
+  worker.fetch = realCall;
+  assert.equal((await (await sendAs(u, "/usage")).json()).month, 2, "後から記録される");
+}
+// Whisper が無音で作る文を除く。はっきり話した同じ言葉は残す
+{
+  const seg = (text, no_speech_prob, avg_logprob = -0.3) => ({ text, no_speech_prob, avg_logprob });
+  const w = (...segments) => whisperText({ text: segments.map((g) => g.text).join(""), segments });
+  assert.equal(w(seg("終わります。", 0.01), seg("ご視聴ありがとうございました", 0.5)), "終わります。");
+  assert.equal(w(seg("ご視聴ありがとうございました", 0.01)), "ご視聴ありがとうございました");
+  assert.equal(w(seg("はい、分かりました。", 0.7)), "", "見本の文のくり返し");
+  assert.equal(w(seg("では、始めましょう。", 0.25, -0.1)), "では、始めましょう。", "本当に話した文は残す");
+  assert.equal(w(seg("はい", 0.7)), "はい", "短い返事は残す");
+  assert.equal(w(seg("あああ", 0.9, -1.5)), "");
+  assert.equal(whisperText({ text: " はい " }), "はい");
+}
+// アプリの KoePolishCheck.needsPolish と同じ答えになる（例は scripts/koe-polish-check/main.swift から読む）
+{
+  const swift = readFileSync(new URL("../../scripts/koe-polish-check/main.swift", import.meta.url), "utf8");
+  const cases = [...swift.matchAll(/^needs\((true|false), "(.+)"\)/gm)];
+  assert.ok(cases.length >= 12, "例を読めた");
+  for (const [, want, t] of cases) assert.equal(needsPolish(t), want === "true", t);
+  assert.equal(needsPolish("今日は天気が良いです。".repeat(5)), true);
+}
+
 // 個人を特定しない: KV のキーと値に取引の ID が出ない
 for (const [k, x] of kv) assert.ok(!k.includes("2000000") && !String(x.v).includes("2000000"), k);
 
 // 分布
 assert.equal((await call("/stats", { headers: { authorization: "Bearer bad" } })).status, 401);
 o = await (await call("/stats", { headers: { authorization: "Bearer admin" } })).json();
-assert.equal(o.users, 8);
-assert.equal(o.buckets["0-1h"], 8);
+assert.equal(o.users, 12);
+assert.equal(o.buckets["0-1h"], 12);
 assert.ok(o.usd > 0, "費用の合計");
 assert.equal((await call("/nope")).status, 404);
 console.log("koe-store ok");

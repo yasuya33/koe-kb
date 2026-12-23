@@ -870,10 +870,14 @@ final class KoeRecorder: ObservableObject {
                 guard let text = r.text else { return (r.transcript, r.transcript.isEmpty ? "" : "\(name)にできませんでした", "原文", nil, "", nil) }
                 return (text, "", name, nil, "", r.transcript)
             }
-            let raw = try await KoeDevice.transcribe(fileURL, seconds: seconds, live: live)
+            let (raw, together) = try await KoeDevice.transcribe(fileURL, seconds: seconds, live: live, polishing: polishes)
             guard polishes, !raw.isEmpty else { return (raw, "", "原文", nil, "", nil) }
             // 直すところの無い短い文は、AI を待たずにそのまま使う
             guard KoePolishCheck.needsPolish(raw) else { return (raw, "", "おまかせ", nil, "", nil) }
+            if let together {  // 中継が文字起こしと一緒に整形した
+                guard KoePolishCheck.isFaithful(raw: raw, polished: together) else { return (raw, "整形なし", "原文", nil, "", nil) }
+                return (together, "", "おまかせ", nil, "", raw)
+            }
             let began = Date()
             let polished = await KoeDevice.polish(raw)
             self.log(String(format: "整形に %.1f 秒", Date().timeIntervalSince(began)))

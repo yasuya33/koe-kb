@@ -33,11 +33,14 @@ enum KoeDevice {
         return try await AssetInventory.assetInstallationRequest(supporting: [dictationTranscriber()])
     }
 
-    /// 録音ファイルを文字にする。録音しながら進めた分（live）があればそれを使う。モデルが無ければ先にダウンロードする
-    static func transcribe(_ url: URL, seconds: Double, live: KoeLive? = nil) async throws -> String {
+    /// 録音ファイルを文字にする。録音しながら進めた分（live）があればそれを使う。モデルが無ければ先にダウンロードする。
+    /// polishing なら、クラウドで文字にしたときに整形も一緒に頼む（返ってきたら polished に入る。元から離れていないかは呼び出し側が確かめる）
+    static func transcribe(_ url: URL, seconds: Double, live: KoeLive? = nil, polishing: Bool = false) async throws -> (text: String, polished: String?) {
         // クラウド（個人版）: 失敗・上限・長すぎるときは端末内で
         if KoeSettings.usesCloud, !KoeCloud.transcribePaused, seconds <= KoeCloud.maxSeconds {
-            do { return try await KoeCloud.transcribe(url, seconds: seconds) } catch {
+            do {
+                return try await KoeCloud.transcribe(url, seconds: seconds, polish: polishing && KoeSettings.usesCloudAI ? polishInstructions : nil)
+            } catch {
                 await KoeRecorder.shared.log("クラウドで文字起こしできなかったので端末内で: \(error.localizedDescription)")
             }
         }
@@ -45,14 +48,14 @@ enum KoeDevice {
             let began = Date()
             if let text = await live.finish(seconds: seconds) {
                 await KoeRecorder.shared.log(String(format: "録音中に進めた文字起こしを使った（残り %.1f 秒）", Date().timeIntervalSince(began)))
-                return text
+                return (text, nil)
             }
             await KoeRecorder.shared.log("録音中の文字起こしを使えなかったので、録音から文字にする")
         }
         try await within(600) {
             if let request = try await modelRequest() { try await request.downloadAndInstall() }
         }
-        return try await within(60 + seconds) { try await recognize(url) }
+        return (try await within(60 + seconds) { try await recognize(url) }, nil)
     }
 
     /// 時間内に終わらなければ投げる。OS の処理が返ってこなくても待ち続けない（「文字起こし中」のまま固まらないように）

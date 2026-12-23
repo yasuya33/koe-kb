@@ -96,7 +96,7 @@ final class KoeMinutes {
                 return
             }
             do {
-                let text = try await KoeDevice.transcribe(url, seconds: seconds, live: live)
+                let text = try await KoeDevice.transcribe(url, seconds: seconds, live: live).text
                 transcript += text
                 pending += text
                 await extractPending(all: false)  // 録音中: 画面を閉じても落ちない AI で（engine を参照）
@@ -115,7 +115,7 @@ final class KoeMinutes {
     func finish(fullFile: URL, seconds: Double) async throws -> (text: String?, transcript: String) {
         await chain?.value
         if failed || transcript.isEmpty {
-            transcript = try await KoeDevice.transcribe(fullFile, seconds: seconds)
+            transcript = try await KoeDevice.transcribe(fullFile, seconds: seconds).text
             pending = transcript
             notes = []
             seen = KoeSeen()

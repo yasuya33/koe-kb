@@ -442,7 +442,7 @@ struct KoeSettingsSheet: View {
                 Toggle("クラウドで文字起こしする", isOn: Binding(
                     get: { cloudOn },
                     set: { v in
-                        if v, !KoeSettings.cloudConsent { consentAsk = .all; return }  // 送る前に同意を取る
+                        if v, !KoeSettings.cloudConsent || !KoeSettings.recordingAsked { consentAsk = .all; return }  // 送る前に同意を取る
                         cloudOn = v
                         KoeSettings.cloudOn = v
                     }))
@@ -523,7 +523,7 @@ struct KoeSettingsSheet: View {
         } header: {
             Text("プラン（クラウド・広告なし）")
         } footer: {
-            Text("クラウドのプランは、同意したときだけ、録音と文字にした文章を OpenAI, L.L.C.（米国）の AI サービスに送って文字起こしし、整形・要約もクラウドで行います（KoeStyle の中継には録音も文章も残しません）。つながらないとき、またはたくさん使われた月・日は、止めずに端末内で文字起こしします。プランはどれも月額で、広告が消えます。\n\nお支払いは購入の確定時に Apple ID に請求されます。期間の終わる 24 時間前までに自動更新をオフにしない限り、同じ期間・料金で自動で更新されます。更新や解約は「サブスクを管理・解約」か、iPhone の設定のサブスクリプションからできます。")
+            Text("クラウドのプランは、同意したときだけ、録音と文字にした文章を OpenAI, L.L.C. と Groq, Inc.（どちらも米国）の AI サービスに送って文字起こしし、整形・要約もクラウドで行います（KoeStyle の中継には録音も文章も残しません）。つながらないとき、またはたくさん使われた月・日は、止めずに端末内で文字起こしします。プランはどれも月額で、広告が消えます。\n\nお支払いは購入の確定時に Apple ID に請求されます。期間の終わる 24 時間前までに自動更新をオフにしない限り、同じ期間・料金で自動で更新されます。更新や解約は「サブスクを管理・解約」か、iPhone の設定のサブスクリプションからできます。")
         }
         .task {
             await sub.loadProducts()
@@ -1013,7 +1013,7 @@ struct KoeSettingsSheet: View {
                 }
             }
             faq("話した内容はどこかに送られますか",
-                "標準では、録音も文字にした文章も iPhone の中だけで扱います。クラウドのプランで、送る内容と送り先を確かめて同意したときだけ、KoeStyle の中継を通して OpenAI, L.L.C.（米国）の AI サービスに送ります（中継には残しません）。同意は、設定 →「プランを見る」→「クラウドの AI への送信」でいつでも取り消せます。くわしくはプライバシーポリシーをご覧ください。") {
+                "標準では、録音も文字にした文章も iPhone の中だけで扱います。クラウドのプランで、送る内容と送り先を確かめて同意したときだけ、KoeStyle の中継を通して OpenAI, L.L.C. と Groq, Inc.（どちらも米国）の AI サービスに送ります（中継には残しません）。同意は、設定 →「プランを見る」→「クラウドの AI への送信」でいつでも取り消せます。くわしくはプライバシーポリシーをご覧ください。") {
                 Link("プライバシーポリシー", destination: KoeSubscription.privacyURL)
                     .tint(KoeTheme.idle)
                     .listRowBackground(KoeTheme.surface)

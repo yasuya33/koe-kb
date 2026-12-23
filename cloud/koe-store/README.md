@@ -9,12 +9,15 @@ KoeStyle のストア版で、「クラウド」のプラン（月 980 円）を
 - **使いすぎ:** 日本時間で月に 30 時間、または日に 4 時間を超えると、止めずに `{"fallback": "month" | "day", "message"}` を返します。
   アプリは端末内（Speech＋Qwen）で文字起こしして、理由を表示します。上限の値はアプリには見せません。
 - **残すもの:** ID ごとの月の使用量（秒・回数。分布を見るため 400 日）、日の使用量（3 日）、App Attest の公開鍵と回数。
-  録音と文章は残しません（OpenAI に渡して、返事をそのまま返すだけ）。
-- **悪用の歯止め:** 秒数・回数のほかに、OpenAI が返す使用量から 1 人ごとの費用を数え、月 `COST_LIMIT_USD`（既定 6 ドル）・
-  日 `DAY_COST_LIMIT_USD`（既定 1 ドル）を超えたら端末内に回します（低いビットレートの長い音声や、長い指示の繰り返しで秒数・回数の線をすり抜けられないように）。
-  整形・要約は日にも `DAY_CHAT_LIMIT`（既定 500 回）。TestFlight・審査の無料の購入（Sandbox）は、月 2 時間・300 回・0.5 ドルまで。
+  録音と文章は残しません（OpenAI か Groq に渡して、返事をそのまま返すだけ）。
+- **悪用の歯止め:** 秒数・回数のほかに、OpenAI が返す使用量（Groq は時間）から 1 人ごとの費用を数え、月 `COST_LIMIT_USD`（既定 9 ドル）・
+  日 `DAY_COST_LIMIT_USD`（既定 1.5 ドル）を超えたら端末内に回します（低いビットレートの長い音声や、長い指示の繰り返しで秒数・回数の線をすり抜けられないように）。
+  整形・要約は日にも `DAY_CHAT_LIMIT`（既定 500 回）。TestFlight・審査の無料の購入（Sandbox）は、月 2 時間・300 回・0.7 ドルまで。
   連打は Cloudflare の Rate Limiting（`[[ratelimits]]`）で、接続元ごとに 1 分 120 回、人ごとに 1 分 30 回まで（超えたら `{"fallback": "busy"}`）。
   登録していない鍵の要求は、本文（最大 26 MB）を受け取る前に断ります。`/stats` は、その月の費用の見積もりの合計（`usd`）も返します。
+- **往復を 1 回に:** アプリは録音に整形の指示（`polish`）を添えて送り、中継が文字起こしに続けて整形もして、まとめて返します。
+  整形が要らない短い文かどうかは `needsPolish` で見分けます（アプリの `KoePolishCheck.needsPolish` と同じ基準。変えるときは両方を直します）。
+  返事の `ms` は区間ごとのミリ秒で、アプリの動作ログに出ます。
 - **費用:** 最初から Workers Paid（月 5 ドル）にしてください。無料プランは 1 回あたりの CPU 時間が 10ms までで、
   数分以上の録音（数 MB）の署名の確認だけで超え、お金を払った人が毎回端末内に回されてしまいます。
   KV への書き込みは文字起こし 1 回につき 3 回で、Paid なら月 100 万回まで含まれます。
@@ -101,7 +104,18 @@ Invoke-RestMethod "https://koe-store.＜あなたの名前＞.workers.dev/stats?
 ## 変えたいとき
 
 - **使いすぎの線:** `wrangler.local.toml` の `MONTH_SECONDS`（秒）と `DAY_SECONDS`（秒）を書き換えて、`npx wrangler deploy -c wrangler.local.toml` で反映します。
-- **モデル:** `TRANSCRIBE_MODEL`（例: `gpt-4o-transcribe` で精度を上げると、費用は約 2 倍）と `CHAT_MODEL`。
+- **モデル:** `TRANSCRIBE_MODEL`（既定 `gpt-transcribe`）と `CHAT_MODEL`（既定 `gpt-6-luna`）。
+  前の既定の `gpt-4o-mini` は 2027-01-14、`gpt-4o-mini-transcribe` は 2027-02-26 に OpenAI が終了します。
+  自分用の `wrangler.local.toml` に前の名前が残っていると、そちらが使われます。`COST_LIMIT_USD` と `DAY_COST_LIMIT_USD` も一緒に直してください。
+- **録音を Groq で文字にする（約 1/7 の費用）:** Groq への送信に同意した人の録音だけが対象です。前の版のアプリからの録音は、これまでどおり OpenAI で文字にします。
+  使えない・失敗したときも OpenAI で文字にします。https://console.groq.com/keys でキーを作り（従量課金を有効にし、Data Controls で Zero Data Retention をオンにするのがおすすめ）、
+  同意の画面に Groq が載った版を公開し、プライバシーポリシーも更新してから入れてください。
+
+  ```powershell
+  npx wrangler secret put GROQ_API_KEY -c wrangler.local.toml
+  ```
+
+  やめるときは `npx wrangler secret delete GROQ_API_KEY -c wrangler.local.toml` です。
 - **商品を足す:** `PRODUCT_IDS` に足し、アプリの `KoeSubscription.productIDs` にも足します。
 
 ## 試すとき

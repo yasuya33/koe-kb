@@ -60,6 +60,18 @@ enum KoeSettings {
         get { KoeKeys.defaults.object(forKey: "koe.cloudAI") as? Bool ?? true }
         set { KoeKeys.defaults.set(newValue, forKey: "koe.cloudAI") }
     }
+    /// 録音を Groq に送ることにも同意したか（あとから同意の画面に載せた。前の同意は OpenAI だけなので、別に覚える）
+    static var groqConsent: Bool {
+        get { KoeKeys.defaults.bool(forKey: "koe.cloudConsentGroq") }
+        set { KoeKeys.defaults.set(newValue, forKey: "koe.cloudConsentGroq") }
+    }
+    /// Groq の載った同意の画面で「録音は OpenAI だけに送る」を選んだか（もう聞かない）
+    static var groqDeclined: Bool {
+        get { KoeKeys.defaults.bool(forKey: "koe.cloudGroqDeclined") }
+        set { KoeKeys.defaults.set(newValue, forKey: "koe.cloudGroqDeclined") }
+    }
+    /// 録音の送り先を示した画面に答えたか（文章だけの同意や、Groq が載る前の同意では false）
+    static var recordingAsked: Bool { groqConsent || groqDeclined }
     /// OpenAI に送ることに同意したか。前にクラウドの文字起こしをオンにした人は同意済み
     static var cloudConsent: Bool {
         get { KoeKeys.defaults.bool(forKey: "koe.cloudConsent") || cloudOn }

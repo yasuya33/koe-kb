@@ -12,7 +12,10 @@
 //   以下はヘッダー X-Koe-JWS（取引の JWS）・X-Koe-Key（App Attest の keyId）・X-Koe-Assertion（base64）が要る。
 //   アサーションの clientData は「パス \n JWS の SHA-256（16 進） \n X-Koe-Seconds（無ければ空） \n 本文のバイト列」
 //   （JWS と秒数も署名に入れて、途中で差し替えられないようにする）
-//   POST /transcribe multipart の file（m4a）、ヘッダー X-Koe-Seconds → {"text"} か {"fallback", "message"}
+//   POST /transcribe multipart の file（m4a）、ヘッダー X-Koe-Seconds → {"text", "polished", "ms"} か {"fallback", "message"}
+//     任意の欄: polish（整形の指示。あれば、文字起こしに続けて整形もして polished に入れる。往復を 1 回にするため）
+//               groq=1（録音を Groq に送ることに同意した人。Secret の GROQ_API_KEY があれば Groq で文字にし、失敗したら OpenAI で）
+//     polished が null のときは、整形が要らないか、できなかった（アプリが同じ基準で見分けて、要れば自分で整形する）
 //   POST /chat       {"instructions", "prompt", "max_tokens"} → {"text"} か {"fallback", "message"}
 //   GET  /usage      → {"month": 今月の秒数, "day": 今日の秒数, "fallback", "message"}
 //   GET  /stats?month=YYYY-MM  ヘッダー Authorization: Bearer ＜Secret の ADMIN_TOKEN＞ → 人ごとの月の使用時間の分布
@@ -54,11 +57,13 @@ const MESSAGES = {
 //   DAY_CHAT_LIMIT: 1 人あたりの日の整形・要約の回数。
 //   SANDBOX_*: TestFlight・審査（Sandbox の無料の購入）の人の上限。審査で試すには足りる量にしてある。
 //   価格（1M トークンあたりのドル）: PRICE_AUDIO_IN / PRICE_TRANSCRIBE_TEXT_IN / PRICE_TRANSCRIBE_OUT / PRICE_CHAT_IN / PRICE_CHAT_OUT
+//     文字起こしの時間あたり（ドル）: PRICE_OPENAI_MINUTE / PRICE_GROQ_HOUR（Groq は 1 回 10 秒が最低）
 const DEFAULTS = {
   MONTH_SECONDS: 108000, DAY_SECONDS: 14400, FILE_LIMIT: 10000, CHAT_LIMIT: 5000, DAY_CHAT_LIMIT: 500,
-  COST_LIMIT_USD: 6, DAY_COST_LIMIT_USD: 1,
-  SANDBOX_MONTH_SECONDS: 7200, SANDBOX_FILE_LIMIT: 300, SANDBOX_CHAT_LIMIT: 300, SANDBOX_COST_LIMIT_USD: 0.5,
-  PRICE_AUDIO_IN: 3, PRICE_TRANSCRIBE_TEXT_IN: 1.25, PRICE_TRANSCRIBE_OUT: 5, PRICE_CHAT_IN: 0.15, PRICE_CHAT_OUT: 0.6,
+  COST_LIMIT_USD: 9, DAY_COST_LIMIT_USD: 1.5,
+  SANDBOX_MONTH_SECONDS: 7200, SANDBOX_FILE_LIMIT: 300, SANDBOX_CHAT_LIMIT: 300, SANDBOX_COST_LIMIT_USD: 0.7,
+  PRICE_AUDIO_IN: 3, PRICE_TRANSCRIBE_TEXT_IN: 1.25, PRICE_TRANSCRIBE_OUT: 5, PRICE_CHAT_IN: 0.1, PRICE_CHAT_OUT: 0.5,
+  PRICE_OPENAI_MINUTE: 0.0045, PRICE_GROQ_HOUR: 0.04,
 };
 const num = (env, k) => {
   const v = Number(env[k]);
@@ -102,9 +107,9 @@ export default makeWorker({ jwsRootSha256: APPLE_ROOT_G3_SHA256, attestRootPem: 
 export function makeWorker(trust) {
   const attestRoot = new x509.X509Certificate(trust.attestRootPem);
   return {
-    async fetch(req, env) {
+    async fetch(req, env, ctx) {
       try {
-        return await handle(req, env, { ...trust, attestRoot });
+        return await handle(req, env, { ...trust, attestRoot }, ctx);
       } catch (e) {
         if (e instanceof Fail) return json(e.body, e.status);
         console.log("error", e?.message);
@@ -116,6 +121,10 @@ export function makeWorker(trust) {
 
 class KVError extends Error {}
 
+// KV に書けなかったら true。次の要求からは、書けるまで外部の AI を呼ばない（書けない間は上限が進まず、費用の歯止めが効かないため）
+let kvDown = false;
+const kvFailed = (e) => { kvDown = true; console.log("kv", e?.message); };
+
 class Fail extends Error {
   constructor(status, body) {
     super(body.error || body.fallback);
@@ -124,12 +133,15 @@ class Fail extends Error {
   }
 }
 
-async function handle(req, env, trust) {
+async function handle(req, env, trust, ctx) {
   for (const k of ["OPENAI_API_KEY", "ID_SALT", "TEAM_ID"]) if (!env[k]) return json({ error: "not configured" }, 500);
   const url = new URL(req.url);
   const path = url.pathname;
   const now = Date.now();
   const kv = env.KOE_USAGE;
+  const ms = {}; // 区間ごとの時間（アプリの動作ログに出す。中身は書かない）
+  let mark = now;
+  const lap = (k) => { const t = Date.now(); ms[k] = t - mark; mark = t; };
 
   // 1 つの接続元からの連打（鍵の登録・偽の要求の山）は、KV や署名の確認の前に断る
   if (path !== "/stats" && (await tooFast(env.IP_LIMITER, req.headers.get("cf-connecting-ip"))))
@@ -164,7 +176,10 @@ async function handle(req, env, trust) {
   const body = new Uint8Array(await req.arrayBuffer());
   if (body.length > 26 * 1024 * 1024) return json({ error: "too large" }, 413); // OpenAI が受けるのは 25 MB まで
 
-  await attestGuard(() => checkAssertion(req, env, path, body, stored));
+  lap("receive");
+  // 回数の書き込みは待たずに進め、返事の前に確かめる（KV の書き込みを待つ間に、文字起こしを始められる）
+  const [counted] = await attestGuard(() => checkAssertion(req, env, path, body, stored));
+  ctx?.waitUntil?.(counted);
   const tx = await verifyTransaction(req.headers.get("x-koe-jws") || "", env, trust.jwsRootSha256, now);
   if (!tx) return json({ fallback: "subscription", message: MESSAGES.subscription }, 403);
 
@@ -176,8 +191,9 @@ async function handle(req, env, trust) {
   const { month, day } = jst(now);
   const mKey = `m:${month}:${id}`;
   const dKey = `d:${day}:${id}`;
-  const m = { s: 0, f: 0, c: 0, u: 0, ...JSON.parse((await kv.get(mKey)) || "{}") };
-  const dRaw = (await kv.get(dKey)) || "0";
+  const [mRaw, dRaw0] = await Promise.all([kv.get(mKey), kv.get(dKey)]);
+  const m = { s: 0, f: 0, c: 0, u: 0, ...JSON.parse(mRaw || "{}") };
+  const dRaw = dRaw0 || "0";
   const d = dRaw.startsWith("{") ? { s: 0, c: 0, u: 0, ...JSON.parse(dRaw) } : { s: Number(dRaw) || 0, c: 0, u: 0 }; // 前の形は秒数だけ
   const monthOver = m.s >= lim.month || m.f >= lim.files || m.u >= lim.cost;
   const over = monthOver ? "month" : d.s >= lim.day || d.u >= lim.dayCost ? "day" : null;
@@ -186,62 +202,143 @@ async function handle(req, env, trust) {
     Promise.all([
       kv.put(mKey, JSON.stringify(m), { metadata: { s: m.s, u: Math.round(m.u) }, expirationTtl: 400 * 86400 }),
       kv.put(dKey, JSON.stringify(d), { expirationTtl: 3 * 86400 }),
-    ]).catch((e) => console.log("kv", e?.message));
+    ]).catch(kvFailed);
 
   if (path === "/usage") return json({ month: m.s, day: d.s, fallback: over, message: over ? MESSAGES[over] : null });
 
   if (path === "/transcribe") {
     if (over) return json({ fallback: over, message: MESSAGES[over] });
-    let file;
+    let input;
     try {
-      file = (await new Request(req.url, { method: "POST", headers: { "content-type": req.headers.get("content-type") || "" }, body }).formData()).get("file");
+      input = await new Request(req.url, { method: "POST", headers: { "content-type": req.headers.get("content-type") || "" }, body }).formData();
     } catch { return json({ error: "bad request" }, 400); }
+    const file = input.get("file");
     if (!(file instanceof File)) return json({ error: "no file" }, 400);
+    const polish = input.get("polish");
+    if (polish !== null && (typeof polish !== "string" || polish.length > 4000)) return json({ error: "bad request" }, 400);
     // 秒数はアプリの申告。少なめの申告ですり抜けないよう、大きさからの下限（128kbps と見なす）も使う
     const seconds = Math.max(1, Math.ceil(Number(req.headers.get("x-koe-seconds")) || 0), Math.ceil(file.size / 16000));
-    const form = new FormData();
-    form.append("file", file, "audio.m4a");
-    form.append("model", env.TRANSCRIBE_MODEL || "gpt-4o-mini-transcribe");
-    form.append("language", "ja");
-    form.append("response_format", "json");
-    const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` },
-      body: form,
-    });
-    if (!r.ok) return json({ error: "upstream", status: r.status }, 502);
-    const { text, usage } = await r.json();
-    // 費用は OpenAI が返す使用量で数える（低いビットレートの長い音声も、実際にかかった分で数える）。無ければ 1 分 0.003 ドルで見積もる
-    const counted = usage?.type === "duration" ? Math.max(seconds, Math.ceil(Number(usage.seconds) || 0)) : seconds;
-    const tokenCost = usage?.type === "tokens"
-      ? priced(env, [
-          ["PRICE_AUDIO_IN", usage.input_token_details?.audio_tokens ?? usage.input_tokens],
-          ["PRICE_TRANSCRIBE_TEXT_IN", usage.input_token_details?.text_tokens],
-          ["PRICE_TRANSCRIBE_OUT", usage.output_tokens],
-        ])
-      : 0;
-    const cost = Math.max(tokenCost, counted * 50);
-    m.s += counted;
+    lap("check");
+    const heard = (input.get("groq") === "1" && env.GROQ_API_KEY && (await groq(env, file, seconds))) || (await openaiTranscribe(env, file, seconds));
+    lap("transcribe");
+    if (heard.failed) return json({ error: "upstream", status: heard.failed }, 502);
+    for (const x of [m, d]) { x.s += heard.seconds; x.u += heard.cost; }
     m.f += 1;
-    m.u += cost;
-    d.s += counted;
-    d.u += cost;
-    await save();
-    return json({ text: text || "" });
+    let polished = null;
+    if (polish && heard.text.length <= 5000 && needsPolish(heard.text) && !chatOver(m, d, lim)) {
+      // 失敗・時間切れでも、文字起こしは返す（アプリが整形をやり直す）
+      const a = await chat(env, polish, `次の文字起こしを整えてください。\n\n${heard.text}`, Math.min(4000, heard.text.length + 200), AbortSignal.timeout(15000)).catch(() => ({ failed: 0 }));
+      lap("polish");
+      if (a.cost !== undefined) {
+        for (const x of [m, d]) { x.c += 1; x.u += a.cost; }
+        polished = a.text || null;
+      }
+    }
+    const saved = Promise.all([save(), counted]);
+    // 続けて /chat が来ないと分かるときは、記録を待たずに返す（来るときに待たないと、古い値を読んで上書きし、数え漏れる）
+    if (ctx?.waitUntil && polish && (polished || !needsPolish(heard.text))) ctx.waitUntil(saved);
+    else await saved;
+    lap("save");
+    return json({ text: heard.text, polished, ms, by: heard.by });
   }
 
   // /chat: 整形・要約は安いので、秒数の上限では止めない（回数と費用の上限）
-  if (m.c >= lim.chats || m.u >= lim.cost) return json({ fallback: "chat", message: MESSAGES.chat });
-  if (d.c >= lim.dayChats || d.u >= lim.dayCost) return json({ fallback: "chatDay", message: MESSAGES.chatDay });
+  const stop = chatOver(m, d, lim);
+  if (stop) return json({ fallback: stop, message: MESSAGES[stop] });
   let b;
   try { b = JSON.parse(new TextDecoder().decode(body)); } catch { return json({ error: "bad request" }, 400); }
   const { instructions, prompt, max_tokens } = b || {};
   if (typeof instructions !== "string" || typeof prompt !== "string") return json({ error: "bad request" }, 400);
   if (instructions.length + prompt.length > 20000) return json({ error: "too large" }, 413); // アプリは 8,000 字ずつ送る
   if (!prompt.trim()) return json({ error: "bad request" }, 400); // 空の文で OpenAI を呼ばない
-  const model = env.CHAT_MODEL || "gpt-4o-mini";
+  const a = await chat(env, instructions, prompt, Math.max(1, Math.min(Math.floor(Number(max_tokens)) || 1000, 4000)));
+  if (a.failed) return json({ error: "upstream", status: a.failed }, 502);
+  for (const x of [m, d]) { x.c += 1; x.u += a.cost; }
+  await Promise.all([save(), counted]);
+  return json({ text: a.text });
+}
+
+/** 整形・要約を止める理由（MESSAGES のキー）。止めないなら null */
+const chatOver = (m, d, lim) => (m.c >= lim.chats || m.u >= lim.cost ? "chat" : d.c >= lim.dayChats || d.u >= lim.dayCost ? "chatDay" : null);
+
+// MARK: 外部の AI
+
+/** OpenAI で文字にする。{ text, seconds（数える秒数）, cost, by } か { failed: 状態コード } */
+async function openaiTranscribe(env, file, seconds) {
+  const model = env.TRANSCRIBE_MODEL || "gpt-transcribe";
+  const form = new FormData();
+  form.append("file", file, "audio.m4a");
+  form.append("model", model);
+  form.append(model.startsWith("gpt-4o") || model.startsWith("whisper") ? "language" : "languages[]", "ja"); // 新しいモデルは複数形で受ける
+  form.append("response_format", "json");
+  const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` },
+    body: form,
+  });
+  if (!r.ok) return { failed: r.status };
+  const { text, usage } = await r.json();
+  // 費用は OpenAI が返す使用量で数える（低いビットレートの長い音声も、実際にかかった分で数える）。無ければ時間で見積もる
+  const counted = usage?.type === "duration" ? Math.max(seconds, Math.ceil(Number(usage.seconds) || 0)) : seconds;
+  const tokenCost = usage?.type === "tokens"
+    ? priced(env, [
+        ["PRICE_AUDIO_IN", usage.input_token_details?.audio_tokens ?? usage.input_tokens],
+        ["PRICE_TRANSCRIBE_TEXT_IN", usage.input_token_details?.text_tokens],
+        ["PRICE_TRANSCRIBE_OUT", usage.output_tokens],
+      ])
+    : 0;
+  return { text: (text || "").trim(), seconds: counted, cost: Math.max(tokenCost, (counted * num(env, "PRICE_OPENAI_MINUTE") * 1e6) / 60), by: "openai" };
+}
+
+const GROQ_PROMPT = "はい、分かりました。では、始めましょう。";
+
+/** Groq（Whisper）で文字にする。使えない・失敗・遅いときは null（呼び出し側が OpenAI で文字にする） */
+async function groq(env, file, seconds) {
+  try {
+    const form = new FormData();
+    form.append("file", file, "audio.m4a");
+    form.append("model", env.GROQ_MODEL || "whisper-large-v3-turbo");
+    form.append("language", "ja");
+    form.append("prompt", GROQ_PROMPT); // Whisper は見本の書き方にならうので、句読点の付いた文を見せる
+    form.append("response_format", "verbose_json");
+    const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.GROQ_API_KEY}` },
+      body: form,
+      signal: AbortSignal.timeout(Math.min(30000, 5000 + seconds * 50)), // 詰まっていたら早めに OpenAI へ
+    });
+    if (!r.ok) {
+      console.log("groq", r.status);
+      return null;
+    }
+    const data = await r.json();
+    if (typeof data.text !== "string") return null;
+    const counted = Math.max(seconds, Math.ceil(Number(data.duration) || 0));
+    return { text: whisperText(data), seconds: counted, cost: (Math.max(10, counted) * num(env, "PRICE_GROQ_HOUR") * 1e6) / 3600, by: "groq" };
+  } catch (e) {
+    console.log("groq", e?.name);
+    return null;
+  }
+}
+
+/** Whisper は無音の所に話していない文を作ることがあるので、声が無いと見ている区切りを除く */
+export function whisperText(data) {
+  const segs = Array.isArray(data.segments) ? data.segments : [];
+  const kept = segs.filter((g) => {
+    const silent = Number(g.no_speech_prob) || 0;
+    if (silent > 0.6 && Number(g.avg_logprob) < -1) return false;
+    const t = (g.text || "").trim();
+    return !(silent > 0.2 && (/^(ご視聴|ご清聴)ありがとうございました[。.]?$/.test(t) || (silent > 0.6 && t.length > 5 && GROQ_PROMPT.includes(t))));
+  });
+  return (kept.length === segs.length ? data.text : kept.map((g) => g.text || "").join("")).trim();
+}
+
+/** 指示と文を渡して返事をもらう。{ text, cost } か { failed: 状態コード } */
+async function chat(env, instructions, prompt, maxTokens, signal) {
+  const model = env.CHAT_MODEL || "gpt-6-luna";
   const r = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
+    signal,
     headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({
       model,
@@ -249,22 +346,38 @@ async function handle(req, env, trust) {
         { role: "system", content: instructions },
         { role: "user", content: prompt },
       ],
-      max_completion_tokens: Math.max(1, Math.min(Math.floor(Number(max_tokens)) || 1000, 4000)),
-      ...(model.startsWith("gpt-4") ? { temperature: 0.2 } : {}), // 推論モデルは temperature を受けない
+      max_completion_tokens: maxTokens,
+      // gpt-4 系は temperature を低く。gpt-6 系は考える時間を無くす（整形には要らず、遅くなり、返す量の枠も使う）
+      ...(model.startsWith("gpt-4") ? { temperature: 0.2 } : { reasoning_effort: "none" }),
     }),
   });
-  if (!r.ok) return json({ error: "upstream", status: r.status }, 502);
+  if (!r.ok) return { failed: r.status };
   const data = await r.json();
   // 使用量が無いときは、日本語 1 字を 1 トークンとして、出力は上限いっぱいと見積もる
-  const est = priced(env, [["PRICE_CHAT_IN", instructions.length + prompt.length], ["PRICE_CHAT_OUT", Math.min(Number(max_tokens) || 1000, 4000)]]);
-  const cost = data.usage ? priced(env, [["PRICE_CHAT_IN", data.usage.prompt_tokens], ["PRICE_CHAT_OUT", data.usage.completion_tokens]]) : est;
-  m.c += 1;
-  m.u += cost;
-  d.c += 1;
-  d.u += cost;
-  await save();
-  return json({ text: data.choices?.[0]?.message?.content || "" });
+  const cost = data.usage
+    ? priced(env, [["PRICE_CHAT_IN", data.usage.prompt_tokens], ["PRICE_CHAT_OUT", data.usage.completion_tokens]])
+    : priced(env, [["PRICE_CHAT_IN", instructions.length + prompt.length], ["PRICE_CHAT_OUT", maxTokens]]);
+  return { text: data.choices?.[0]?.message?.content || "", cost };
 }
+
+/** AI で整える必要があるか。アプリの KoePolishCheck.needsPolish と同じ基準（変えるときは両方と、両方の確認を直す） */
+export function needsPolish(raw) {
+  const s = [...raw.trim()];
+  const text = s.join("");
+  if (!text) return false;
+  if (s.length > 40) return true;
+  if (s.length > 12 && !/[。、？！?!]/.test(text)) return true;
+  if (POLISH_WORDS.some((w) => text.includes(w))) return true;
+  const c = s.filter((x) => /[\p{L}\p{N}]/u.test(x));
+  for (let n = 2; n <= 6; n++)
+    for (let i = 0; i + n * 2 <= c.length; i++) if (c.slice(i, i + n).join("") === c.slice(i + n, i + n * 2).join("")) return true;
+  return false;
+}
+const POLISH_WORDS = [
+  "えーっと", "えーと", "えっと", "あのー", "そのー", "うーん", "えー", "あの", "まあ", "んー",
+  "いや", "じゃな", "ではな", "間違", "まちが", "違う", "ちがう", "訂正", "やっぱ", "もとい", "ごめん",
+  "えと", "その、", "なんか", "あー", "まぁ", "うー",
+];
 
 // MARK: 日付・分布
 
@@ -390,7 +503,7 @@ async function loadKey(req, env) {
   return stored;
 }
 
-/** 要求ごとのアサーションを検証して、回数を進める（同じ要求の使い回しを弾く） */
+/** 要求ごとのアサーションを検証して、回数を進める（同じ要求の使い回しを弾く）。戻り値は [回数の書き込み]（待たなくてよい。失敗しても投げない。Promise のまま返すと await で待ってしまうので配列に入れる） */
 async function checkAssertion(req, env, path, body, stored) {
   const fail = (why) => { throw new Fail(401, { error: "attest", why }); };
   const keyId = req.headers.get("x-koe-key") || "";
@@ -408,11 +521,12 @@ async function checkAssertion(req, env, path, body, stored) {
   if (!equal(a.authenticatorData.subarray(0, 32), await sha256(new TextEncoder().encode(`${env.TEAM_ID}.${env.BUNDLE_ID || "com.koestyle"}`)))) fail("rpId");
   const n = readU32(a.authenticatorData, 33);
   if (n <= stored.n) fail("counter");
-  try {
-    await env.KOE_USAGE.put(`k:${keyId}`, JSON.stringify({ ...stored, n }));
-  } catch {
-    throw new Fail(503, { error: "busy" }); // 401 にすると、アプリが正しい鍵を捨てて登録し直してしまう
-  }
+  const written = env.KOE_USAGE.put(`k:${keyId}`, JSON.stringify({ ...stored, n }));
+  if (!kvDown) return [written.catch(kvFailed)];
+  // 前に書けなかったときは、書けたのを確かめてから進む（書けなければ 503）
+  try { await written; } catch { throw new KVError("put"); }
+  kvDown = false;
+  return [undefined];
 }
 
 /** 壊れた証明書・base64 なども「App Attest で確かめられない」（401）として返す。アプリは鍵を作り直す */

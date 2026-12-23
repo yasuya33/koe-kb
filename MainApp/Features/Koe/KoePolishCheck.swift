@@ -13,7 +13,8 @@ enum KoePolishCheck {
     /// 言い直しに使う言葉（あれば AI に任せる）
     private static let corrections = ["いや", "じゃな", "ではな", "間違", "まちが", "違う", "ちがう", "訂正", "やっぱ", "もとい", "ごめん"]
 
-    /// AI で整える必要があるか。短くて、言いよどみ・言い直し・同じ言葉の繰り返しが無く、句読点も付いていれば、待たせずにそのまま使う
+    /// AI で整える必要があるか。短くて、言いよどみ・言い直し・同じ言葉の繰り返しが無く、句読点も付いていれば、待たせずにそのまま使う。
+    /// 中継（cloud/koe-store/worker.js の needsPolish）も同じ基準で見分ける。変えるときは両方と、両方の確認を直す
     static func needsPolish(_ raw: String) -> Bool {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard s.count <= 40 else { return true }

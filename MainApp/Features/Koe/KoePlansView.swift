@@ -72,7 +72,7 @@ struct KoePlansView: View {
                     .padding(.top, 18)
 
                     if KoeCloud.configured, !sub.active {
-                        Text("クラウドは、録音と文字にした文章を OpenAI, L.L.C.（米国）の AI サービスに送って、文字起こしと整形・要約をします。購入する前に、送る内容と送り先を示して同意を確かめます。同意しなければ購入も送信もせず、無料のまま、この iPhone の中で使えます。")
+                        Text("クラウドは、録音と文字にした文章を OpenAI, L.L.C. と Groq, Inc.（どちらも米国）の AI サービスに送って、文字起こしと整形・要約をします。購入する前に、送る内容と送り先を示して同意を確かめます。同意しなければ購入も送信もせず、無料のまま、この iPhone の中で使えます。")
                             .font(.caption)
                             .foregroundStyle(KoeTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)

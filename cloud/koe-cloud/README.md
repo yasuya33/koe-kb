@@ -3,7 +3,7 @@
 KoeStyle の個人版で「クラウド（OpenAI・自分の中継）」を選んだときに使う、自分用の中継サーバー（Cloudflare Workers）です。
 
 - **OpenAI の鍵（API キー）:** この中継の中だけに置きます。iPhone のアプリが持つのは、中継の URL と合言葉だけです。
-- **月の上限:** 中継が数えて止めます。既定は 30 時間で、gpt-4o-mini-transcribe なら約 800 円です。上限に達すると、アプリは自動で端末内の文字起こしに切り替えます。
+- **月の上限:** 中継が数えて止めます。既定は 30 時間で、gpt-transcribe なら約 1,200 円です。上限に達すると、アプリは自動で端末内の文字起こしに切り替えます。
 - **録音と文章:** OpenAI に送られますが、この中継には残しません。中継が数えるのは、月の使用量（秒数と回数）だけです。
 - **費用:** Cloudflare Workers と KV は、無料枠の範囲で足ります。
 
@@ -68,7 +68,7 @@ KoeStyle の個人版で「クラウド（OpenAI・自分の中継）」を選�
 
 - **上限やモデル:** `wrangler.toml` の `[vars]` を書き換えて、`npx wrangler deploy` で反映します。
   - 上限: `LIMIT_SECONDS`（秒）
-  - 文字起こしのモデル: `TRANSCRIBE_MODEL`（例: 精度を上げるなら `gpt-4o-transcribe`、費用は約 2 倍）
+  - 文字起こしのモデル: `TRANSCRIBE_MODEL`（既定は `gpt-transcribe`）
   - 整形のモデル: `CHAT_MODEL`
 - **合言葉を変える:** 手順 4 の 2 つ目のコマンドをもう一度実行し、アプリにも新しい URL を貼り直します。
 - **やめる:** `npx wrangler delete` で中継を消し、OpenAI の API キーも削除します。

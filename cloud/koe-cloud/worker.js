@@ -38,8 +38,9 @@ export default {
       if (used + seconds > limit) return json({ error: "monthly limit" }, 429);
       const form = new FormData();
       form.append("file", file, "audio.m4a");
-      form.append("model", env.TRANSCRIBE_MODEL || "gpt-4o-mini-transcribe");
-      form.append("language", "ja");
+      const model = env.TRANSCRIBE_MODEL || "gpt-transcribe";
+      form.append("model", model);
+      form.append(model.startsWith("gpt-4o") || model.startsWith("whisper") ? "language" : "languages[]", "ja"); // 新しいモデルは複数形で受ける
       form.append("response_format", "json");
       const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
         method: "POST",
@@ -60,7 +61,7 @@ export default {
       const { instructions, prompt, max_tokens } = body || {};
       if (typeof instructions !== "string" || typeof prompt !== "string") return json({ error: "bad request" }, 400);
       if (instructions.length + prompt.length > 20000) return json({ error: "too large" }, 413); // アプリは 8,000 字ずつ送る
-      const model = env.CHAT_MODEL || "gpt-4o-mini";
+      const model = env.CHAT_MODEL || "gpt-6-luna";
       const r = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, "content-type": "application/json" },
@@ -71,8 +72,8 @@ export default {
             { role: "user", content: prompt },
           ],
           max_completion_tokens: Math.min(Number(max_tokens) || 1000, 4000),
-          // 新しい推論モデル（gpt-5 系・o 系）は temperature を受けないので、gpt-4 系のときだけ低くする
-          ...(model.startsWith("gpt-4") ? { temperature: 0.2 } : {}),
+          // gpt-4 系は temperature を低く。gpt-6 系は考える時間を無くす（整形には要らず、遅くなる）
+          ...(model.startsWith("gpt-4") ? { temperature: 0.2 } : { reasoning_effort: "none" }),
         }),
       });
       if (!r.ok) return json({ error: "upstream", status: r.status }, 502);

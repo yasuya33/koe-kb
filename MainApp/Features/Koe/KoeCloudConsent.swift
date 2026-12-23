@@ -1,6 +1,6 @@
 //
 //  KoeCloudConsent.swift
-//  KoeStyle（ストア版）: クラウドの AI（OpenAI）に送る前の説明と同意。
+//  KoeStyle（ストア版）: クラウドの AI（OpenAI・Groq）に送る前の説明と同意。
 //  App Store の審査ガイドライン 5.1.1(i)・5.1.2(i): 外部の AI サービスに個人のデータを送る前に、
 //  何を送るか・どこへ送るかをアプリの中で示し、許可を取る（プライバシーポリシーに書くだけでは足りない）。
 //  同意したときだけ送る。同意しなければ端末内で使う。設定の「プラン」→「クラウドの AI への送信」でいつでも変えられる。
@@ -19,9 +19,10 @@ enum KoeCloudConsentPurpose: String, Identifiable {
 }
 
 extension KoeSettings {
-    /// 同意したか、同意しなかったかを一度でも答えたか（答えていなければ、プランを持つ人に一度だけ同意の画面を出す）
+    /// 同意したか、同意しなかったかを一度でも答えたか（答えていなければ、プランを持つ人に一度だけ同意の画面を出す）。
+    /// 送り先に Groq が載る前に同意して録音を送っている人には、もう一度だけ聞く（答えるまで録音は今までどおり OpenAI だけに送る）
     static var cloudConsentAsked: Bool {
-        get { KoeKeys.defaults.bool(forKey: "koe.cloudConsentAsked") || cloudConsent }
+        get { (KoeKeys.defaults.bool(forKey: "koe.cloudConsentAsked") || cloudConsent) && (!cloudOn || recordingAsked) }
         set { KoeKeys.defaults.set(newValue, forKey: "koe.cloudConsentAsked") }
     }
 
@@ -31,21 +32,38 @@ extension KoeSettings {
         if agreed {
             cloudConsent = true
             switch purpose {
-            case .all: cloudOn = true
+            case .all:
+                cloudOn = true
+                groqConsent = true  // 録音の送り先。文章だけの同意（.ai）では立てない
+                groqDeclined = false
             case .ai: cloudAI = true
             }
             KoeRecorder.shared.log("クラウド: 送信に同意した")
         } else {
             cloudConsent = false
+            groqConsent = false
+            groqDeclined = false
             cloudOn = false
             KoeRecorder.shared.log("クラウド: 送信に同意しなかった（端末内で使う）")
         }
+    }
+
+    /// 録音は OpenAI だけに送る（前からクラウドの AI に同意している人が、Groq を選ばなかったとき）
+    @MainActor static func keepOpenAIOnly() {
+        cloudConsentAsked = true
+        cloudConsent = true
+        cloudOn = true
+        groqConsent = false
+        groqDeclined = true
+        KoeRecorder.shared.log("クラウド: 録音は OpenAI だけに送る")
     }
 
     /// 同意を取り消す。文字起こしも整形・要約も、すぐにこの iPhone の中に戻る
     @MainActor static func revokeCloudConsent() {
         cloudConsentAsked = true
         cloudConsent = false
+        groqConsent = false
+        groqDeclined = false
         cloudOn = false
         KoeRecorder.shared.log("クラウド: 送信の同意を取り消した")
     }
@@ -57,11 +75,19 @@ struct KoeCloudConsentView: View {
     /// 同意したら true、同意しなかったら false（画面は自分で閉じる）
     let onDecide: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
+    /// 前に同意した人に、録音の送り先（Groq）を加えたことを聞くとき
+    @State private var renewing = KoeSettings.cloudConsent && !KoeSettings.recordingAsked
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
+                    if renewing, purpose == .all {
+                        Text("録音の送り先に Groq を加えました。改めて確かめてください。録音は OpenAI だけに送ることも選べます。")
+                            .font(.headline)
+                            .foregroundStyle(KoeTheme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Text("クラウドの AI を使うと、話した内容を KoeStyle の外にある AI サービスに送ります。送る前に、次の内容を確かめてください。同意したときだけ送ります。")
                         .foregroundStyle(KoeTheme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -72,12 +98,14 @@ struct KoeCloudConsentView: View {
                         "名前・メールアドレス・Apple ID・連絡先・位置情報は送りません",
                     ])
                     block("送り先", symbol: "building.2", lines: [
-                        "OpenAI, L.L.C.（米国）の AI サービス「OpenAI API」。文字起こしと整形・要約をします",
+                        "録音: Groq, Inc.（米国）の AI サービス「GroqCloud」か、OpenAI, L.L.C.（米国）の AI サービス「OpenAI API」。文字起こしをします",
+                        "文字にした文章: OpenAI, L.L.C.（米国）の「OpenAI API」。整形・要約をします",
                         "途中で KoeStyle の中継（Cloudflare, Inc. の Cloudflare Workers の上で動きます）を通ります。中継は録音も文章も保存しません",
                     ])
                     block("使い道と保存", symbol: "lock.shield", lines: [
                         "文字起こしと整形・要約の結果をこのアプリに返すためだけに使います。広告には使いません",
                         "OpenAI は API で受け取った内容を、既定ではモデルの学習に使いません。不正利用の監視のため、最長 30 日保存することがあります",
+                        "Groq は API で受け取った内容を、既定では保存しません。障害の調査や不正利用の確認のため、最長 30 日保存することがあります",
                         "通信は暗号化（HTTPS）します",
                     ])
                     block("同意しないとき・あとで変えるとき", symbol: "iphone", lines: [
@@ -99,6 +127,18 @@ struct KoeCloudConsentView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(KoeTheme.idle)
+                    if renewing, purpose == .all {
+                        Button {
+                            KoeSettings.keepOpenAIOnly()
+                            onDecide(true)
+                            dismiss()
+                        } label: {
+                            Text("録音は OpenAI だけに送る")
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(KoeTheme.idle)
+                    }
                     Button {
                         decide(false)
                     } label: {

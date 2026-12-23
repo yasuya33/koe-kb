@@ -1,6 +1,6 @@
 //
 //  KoeCloud.swift
-//  KoeStyle: クラウドでの文字起こしと整形（OpenAI）。OpenAI の鍵は中継（Cloudflare Workers）の中だけにある。
+//  KoeStyle: クラウドでの文字起こし（OpenAI か Groq）と整形（OpenAI）。鍵は中継（Cloudflare Workers）の中だけにある。
 //  個人版: 自分の中継（cloud/koe-cloud）を、貼った URL の合言葉で呼ぶ。月の上限は中継が止める。
 //  ストア版: サブスクの中継（cloud/koe-store）を、サブスクの署名付きの取引と App Attest で呼ぶ（KoeCloudStore.swift）。
 //    使いすぎた月・日は、中継が「端末内へ」と返す（notice に理由を残して、画面に出す）。
@@ -86,24 +86,38 @@ enum KoeCloud {
         }
     }
 
-    /// 録音ファイルを文字にする
-    static func transcribe(_ file: URL, seconds: Double) async throws -> String {
+    /// 録音ファイルを文字にする。polish（整形の指示）を渡すと、中継が続けて整形もする（往復が 1 回で済む）。
+    /// polished が nil なら、整形が要らないか、できなかったか、中継が古い（呼び出し側が見分けて、要れば別に整形する）
+    static func transcribe(_ file: URL, seconds: Double, polish: String? = nil) async throws -> (text: String, polished: String?) {
         let boundary = "koe-\(UUID().uuidString)"
-        var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n".utf8)
+        var fields: [(String, String)] = []
+        if let polish { fields.append(("polish", polish)) }
+        #if KOE_STORE
+        if KoeSettings.groqConsent { fields.append(("groq", "1")) }  // 前の同意（OpenAI だけ）の人の録音は Groq に送らない
+        #endif
+        var body = Data(fields.map { "--\(boundary)\r\nContent-Disposition: form-data; name=\"\($0.0)\"\r\n\r\n\($0.1)\r\n" }.joined().utf8)
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n".utf8))
         body.append(try Data(contentsOf: file))
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         let headers = [
             "Content-Type": "multipart/form-data; boundary=\(boundary)",
             "X-Koe-Seconds": String(Int(seconds.rounded(.up))),  // 中継が使用量に足す
         ]
-        return try text(await send("transcribe", body: body, headers: headers, timeout: 60 + seconds))
+        let began = Date()
+        let o = try reply(await send("transcribe", body: body, headers: headers, timeout: 60 + seconds))
+        // どこで時間がかかったか（中継が返す区間ごとのミリ秒。話した内容は書かない）
+        let ms = (o["ms"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
+        let parts = [("受信", "receive"), ("確認", "check"), ("文字起こし", "transcribe"), ("整形", "polish"), ("記録", "save")]
+            .compactMap { name, key in ms[key].map { "\(name) \($0)" } }.joined(separator: "・")
+        await KoeRecorder.shared.log(String(format: "クラウド: 全体 %.1f 秒", Date().timeIntervalSince(began)) + (parts.isEmpty ? "" : "（中継の中: \(parts) ミリ秒、\(o["by"] as? String ?? "")）"))
+        return (o["text"] as? String ?? "", o["polished"] as? String)
     }
 
     /// 指示と文を渡して返事をもらう（整形・要約・議事録）
     static func chat(instructions: String, prompt: String, maxTokens: Int, timeout: Double) async throws -> String {
         let payload: [String: Any] = ["instructions": instructions, "prompt": prompt, "max_tokens": maxTokens]
         let body = try JSONSerialization.data(withJSONObject: payload)
-        return try text(await send("chat", body: body, headers: ["Content-Type": "application/json"], timeout: timeout))
+        return try reply(await send("chat", body: body, headers: ["Content-Type": "application/json"], timeout: timeout))["text"] as? String ?? ""
     }
 
     #if !KOE_STORE
@@ -133,13 +147,14 @@ enum KoeCloud {
         #endif
     }
 
-    private static func text(_ r: (Data, URLResponse)) throws -> String {
+    /// 返事の中身（text は必ずある）
+    private static func reply(_ r: (Data, URLResponse)) throws -> [String: Any] {
         try check(r.1, r.0)
-        guard let o = try JSONSerialization.jsonObject(with: r.0) as? [String: Any], let t = o["text"] as? String else {
+        guard let o = try JSONSerialization.jsonObject(with: r.0) as? [String: Any], o["text"] is String else {
             throw CloudError("クラウドの返事を読めませんでした")
         }
         notice = nil
-        return t
+        return o
     }
 
     /// 失敗なら投げる。ストア版の「端末内へ」（{"fallback", "message"}）は、理由を notice に残して投げる
