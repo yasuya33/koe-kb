@@ -47,8 +47,6 @@ struct CustomKeysSettingView: View {
         let hasCustard = self.isCustard(keyboardConfiguration.japaneseLayout) || self.isCustard(keyboardConfiguration.englishLayout)
         let hasQwerty = self.canQwertyLayout(keyboardConfiguration.japaneseLayout) || self.canQwertyLayout(keyboardConfiguration.englishLayout)
         if hasJapaneseFlick || hasCustard || !self.settingAdaptive {
-            ImageSlideshowView(pictures: [.flickCustomKeySetting0, .flickCustomKeySetting1, .flickCustomKeySetting2])
-                .listRowSeparator(.hidden, edges: .bottom)
             Text("「小ﾞﾟ」キーと「､｡?!」キーで入力する文字をカスタマイズすることができます。")
             NavigationLink("設定する") {
                 FlickCustomKeysSettingSelectView()
@@ -58,8 +56,6 @@ struct CustomKeysSettingView: View {
             .listRowSeparator(.visible, edges: .all)
         }
         if hasQwerty || !self.settingAdaptive {
-            ImageSlideshowView(pictures: [.qwertyCustomKeySetting0, .qwertyCustomKeySetting1, .qwertyCustomKeySetting2])
-                .listRowSeparator(.hidden, edges: .bottom)
             Text("数字タブの青枠部分に好きな記号や文字を割り当てられます。")
             NavigationLink("設定する") {
                 QwertyCustomKeysSettingView(.numberTabCustomKeys)

@@ -106,15 +106,6 @@ struct OpenSourceSoftwaresLicenseView: View {
     THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     """
 
-    private let license_bsd2 = """
-    Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
-
-    - Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
-    - Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
-
-    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-    """
-
     private let license_bsd3 = """
     Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
 
@@ -357,19 +348,11 @@ struct OpenSourceSoftwaresLicenseView: View {
         .init(name: "azooKey_dictionary_storage", note: "変換の辞書データとして使用しています。Copyright 2024 Miwa / ensan（Apache License 2.0）", links: [
             ("azooKey_dictionary_storage", "https://github.com/ensan-hcl/azooKey_dictionary_storage/blob/main/LICENSE"),
         ]),
-        .init(name: "zenz-v3.2", note: "ニューラルかな漢字変換のモデル zenz-v3.2-small / xsmall（Miwa-Keita 作、CC BY-SA 4.0、改変なし）を同梱しています。", links: [
-            ("zenz-v3.2-small-gguf", "https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf"),
-            ("zenz-v3.2-xsmall-gguf", "https://huggingface.co/Miwa-Keita/zenz-v3.2-xsmall-gguf"),
-            ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/legalcode"),
-        ]),
         .init(name: "Qwen3", note: "追加でダウンロードする整形・要約のモデルです（mlx-community による MLX 形式の 4 ビット版）。Copyright 2024 Alibaba Cloud（Apache License 2.0）", links: [
             ("Qwen3 License", "https://huggingface.co/Qwen/Qwen3-1.7B/blob/main/LICENSE"),
             ("mlx-community/Qwen3-1.7B-4bit", "https://huggingface.co/mlx-community/Qwen3-1.7B-4bit"),
             ("mlx-community/Qwen3-4B-4bit", "https://huggingface.co/mlx-community/Qwen3-4B-4bit"),
         ]),
-        .init(name: "llama.cpp", note: "zenz を動かすために使用しています。", links: [
-            ("llama.cpp", "https://github.com/ggml-org/llama.cpp/blob/master/LICENSE"),
-        ], text: "MIT License\n\nCopyright (c) 2023-2024 The ggml authors\n\n\(license_mit)"),
         .init(name: "MLX", note: "Qwen3 を動かすために MLX・MLX C・MLX Swift・MLX Swift LM を使用しています。", links: [
             ("mlx", "https://github.com/ml-explore/mlx/blob/main/LICENSE"),
             ("mlx-c", "https://github.com/ml-explore/mlx-c/blob/main/LICENSE"),
@@ -392,10 +375,6 @@ struct OpenSourceSoftwaresLicenseView: View {
         .init(name: "Swift Numerics", note: "MLX Swift が使用しています（Apache License 2.0）。", links: [
             ("Swift Numerics", "https://github.com/apple/swift-numerics/blob/main/LICENSE.txt"),
         ]),
-        .init(name: "SwiftyMarisa / marisa-trie", note: "言語モデルの検索に使用しています（BSD 2-Clause License を選択）。", links: [
-            ("SwiftyMarisa", "https://github.com/ensan-hcl/SwiftyMarisa"),
-            ("marisa-trie", "https://github.com/s-yata/marisa-trie"),
-        ], text: "Copyright (c) 2016, Vladimir Solomenchuk\nCopyright (c) 2010-2025, Susumu Yata\nAll rights reserved.\n\n\(license_bsd2)"),
         .init(name: "Google Mobile Ads SDK", note: "ストア版の広告の表示に使用しています（Google User Messaging Platform を含む）。Copyright Google LLC。利用条件は Google の規約に従います。", links: [
             ("Google AdMob Terms", "https://developers.google.com/admob/terms"),
             ("swift-package-manager-google-mobile-ads", "https://github.com/googleads/swift-package-manager-google-mobile-ads"),

@@ -188,6 +188,16 @@ jobs:
           grep -q 'koe.keyboardModeReqAt' main-strings.txt
           # entitlements は署名するときに付く（署名なしのビルドでは付かない）。ここでは中身だけ出しておく
           find "$DD/Build/Intermediates.noindex" -name '*.xcent' -print -exec cat {} \; 2>/dev/null | head -40 || true
+      - name: 使わないデータが入っていないか・使うデータが残っているか（Config/Store.xcconfig の EXCLUDED_SOURCE_FILE_NAMES）
+        run: |
+          APP="$DD/Build/Products/Release-iphoneos/azooKey.app"; KB="$APP/PlugIns/Keyboard.appex"
+          for v in 16.0 17.0; do
+            test -s "$APP/emoji_dict_E$v.txt"; test -s "$KB/emoji_all_E$v.txt"; test -s "$KB/emoji_genre_E$v.txt"
+          done
+          test "$(find "$KB" -path '*DefaultDictionary.bundle/Dictionary/*' -type f | wc -l)" -gt 3000
+          left=$(find "$APP" \( -name '*_E1[345].*.txt' -o -name EmojiDictionary -o -name tokenizer -o -name 'zenz*' -o -name 'llama*' \))
+          if [ -n "$left" ]; then echo "外すはずのものが残っている:"; echo "$left"; exit 1; fi
+          du -sk "$APP" "$KB" "$APP/Assets.car"
       - name: 署名なしの .ipa にまとめる（このままでは入れられない。中身の確認用）
         run: |
           mkdir Payload && cp -R "$DD/Build/Products/Release-iphoneos/azooKey.app" Payload/ && zip -qry koestyle-store-unsigned.ipa Payload

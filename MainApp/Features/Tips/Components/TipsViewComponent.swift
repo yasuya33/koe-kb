@@ -46,21 +46,3 @@ struct TipsContentParagraph<Content: View>: View {
         }
     }
 }
-
-struct TipsImage: View {
-    private let resource: ImageResource
-
-    init(_ resource: ImageResource) {
-        self.resource = resource
-    }
-
-    var body: some View {
-        CenterAlignedView {
-            Image(self.resource)
-                .resizable()
-                .scaledToFit()
-                .cornerRadius(2)
-                .frame(maxWidth: MainAppDesign.imageMaximumWidth)
-        }
-    }
-}
