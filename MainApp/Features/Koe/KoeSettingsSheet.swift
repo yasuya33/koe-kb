@@ -65,7 +65,7 @@ struct KoeSettingsSheet: View {
                     row("保存と待機", symbol: "folder", detail: saveSummary) { savePage }
                     row("キーボード", symbol: "keyboard", detail: "入力方法・ライブ変換・フリック") { keyboardPage }
                     row("見た目", symbol: "circle.lefthalf.filled", detail: appearanceName) { appearancePage }
-                    row("ワンタッチ録音", symbol: "hand.tap", detail: "背面タップ・アクションボタンで録音") { KoeLaunchGuideView() }
+                    row("ワンタッチ録音", symbol: "hand.tap", detail: "アプリを開かずに録音") { KoeLaunchGuideView() }
                     row("使い方", symbol: "questionmark.circle", detail: "キーボード・議事録・履歴") { guidePage }
                     row("ヘルプとフィードバック", symbol: "lifepreserver", detail: "よくある質問・お問い合わせ・リセット") { troublePage }
                 }
@@ -838,8 +838,8 @@ struct KoeSettingsSheet: View {
             NavigationLink {
                 KoeLaunchGuideView()
             } label: {
-                KoeGuideRow(symbol: "hand.tap", title: "背面タップ・アクションボタン",
-                            text: "KoeStyle を開かずに録音できます。設定のしかたを順に案内します。結果はクリップボードと通知に届きます。")
+                KoeGuideRow(symbol: "hand.tap", title: "ワンタッチ録音",
+                            text: "アクションボタン・背面タップ・コントロールセンターから、KoeStyle を開かずに録音できます。設定のしかたを案内します。結果はクリップボードと通知に届きます。")
             }
             .listRowBackground(KoeTheme.surface)
             KoeGuideRow(symbol: "capsule.portrait", title: "Dynamic Island",

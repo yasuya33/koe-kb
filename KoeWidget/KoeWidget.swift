@@ -7,6 +7,20 @@ import WidgetKit
 struct KoeWidgetBundle: WidgetBundle {
     var body: some Widget {
         KoeLiveActivity()
+        KoeRecordControl()
+    }
+}
+
+/// コントロールセンター・ロック画面・アクションボタンに置ける録音ボタン（ショートカットを作らなくても使える）
+struct KoeRecordControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "koe.record") {
+            ControlWidgetButton(action: KoeControlRecordingIntent()) {
+                Label("録音 / 停止", systemImage: "mic.fill")
+            }
+        }
+        .displayName("録音 / 停止")
+        .description("KoeStyle を開かずに録音を始めます。もう一度押すと止まって文字になります。")
     }
 }
 

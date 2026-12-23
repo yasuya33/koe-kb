@@ -82,6 +82,24 @@ enum KoeLLM {
         }
     }
 
+    @MainActor private static var warmed: (instructions: String, session: LanguageModelSession)?
+
+    /// 録音中に Apple の言語モデルを読み込ませておく（ほかの AI を使うときは何もしない）
+    @MainActor static func warm(instructions: String) {
+        guard pick(allowLocal: true) == .apple, appleAvailable else { return }
+        let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
+        let session = LanguageModelSession(model: model, instructions: instructions)
+        session.prewarm()
+        warmed = (instructions, session)
+    }
+
+    /// 用意しておいた会話を 1 回だけ使う（前の文が残らないように使い回さない）
+    @MainActor private static func takeWarmed(_ instructions: String) -> LanguageModelSession? {
+        guard let w = warmed, w.instructions == instructions else { return nil }
+        warmed = nil
+        return w.session
+    }
+
     /// 指示と文を渡して返事をもらう。使えない・時間切れ・失敗のときは nil（呼び出し側は元の文を使うか、Apple の言語モデルでやり直す）
     static func respond(_ engine: Engine, instructions: String, prompt: String, seconds: Double, maxTokens: Int) async -> String? {
         switch engine {
@@ -105,7 +123,7 @@ enum KoeLLM {
             let r = try? await KoeDevice.within(seconds) {
                 let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
                 guard model.isAvailable else { return "" }
-                let session = LanguageModelSession(model: model, instructions: instructions)
+                let session = await takeWarmed(instructions) ?? LanguageModelSession(model: model, instructions: instructions)
                 return try await session.respond(to: prompt, options: GenerationOptions(sampling: .greedy, maximumResponseTokens: maxTokens)).content
             }
             return r.flatMap(clean)

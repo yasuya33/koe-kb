@@ -117,3 +117,36 @@ struct KoeEndSessionIntent: LiveActivityIntent {
         return .result()
     }
 }
+
+/// 背面タップ・アクションボタン・ショートカットから。1 回目で録音開始、2 回目で停止して送信。
+/// AudioRecordingIntent なので、アプリを開かずにバックグラウンドで録音を始められる（ライブアクティビティが必須）
+struct KoeToggleRecordingIntent: AudioRecordingIntent {
+    static let title: LocalizedStringResource = "KoeStyle で録音 / 停止"
+    static let description = IntentDescription("1 回目で録音を始め、もう一度で止めて文字起こしし、結果をクリップボードに入れます。")
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if KOE_APP
+        KoeLaunchGuide.markUsed()  // 設定の案内で「ためしてみる」を済みにする
+        await KoeRecorder.shared.runIntent { await KoeRecorder.shared.toggle() }
+        #endif
+        return .result()
+    }
+}
+
+/// コントロールセンターのボタン用。中身は KoeToggleRecordingIntent と同じ。
+/// LiveActivityIntent も付けると、perform がウィジェット側ではなく本体アプリの中で動く（録音は本体でしかできない）
+struct KoeControlRecordingIntent: AudioRecordingIntent, LiveActivityIntent {
+    static let title: LocalizedStringResource = "録音 / 停止（コントロール）"
+    static let isDiscoverable = false  // ショートカットの一覧に同じものを 2 つ出さない
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        _ = try await KoeToggleRecordingIntent().perform()
+        return .result()
+    }
+}

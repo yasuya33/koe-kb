@@ -20,4 +20,22 @@ check(false, "明日は休みですか", "明日は休みです。")
 check(false, "その日は参加できない", "その日は参加できる。")
 check(false, "締め切りは十日です", "締め切りは二十日です。")
 check(false, "こんにちは", "")
+
+// 整形を待たずに使う: 短くて直すところが無い / AI に任せる: 言いよどみ・言い直し・繰り返し・句読点なし・長い
+func needs(_ expected: Bool, _ raw: String) {
+    precondition(KoePolishCheck.needsPolish(raw) == expected, "needsPolish: \(raw)")
+}
+needs(false, "了解です")
+needs(false, "明日の会議は三時からでお願いします。")
+needs(false, "あ")
+needs(true, "えーと、明日の会議は三時からです。")
+needs(true, "三時、いや四時からでお願いします。")
+needs(true, "明日明日の会議は三時からです。")
+needs(true, "明日、明日の会議です。")
+needs(true, "三時じゃない四時です。")
+needs(true, "十時に、違う、十一時に集合です。")
+needs(true, "はい、三時、ごめん四時で。")
+needs(true, "あー明日行きます。")
+needs(true, "明日の会議は三時からでお願いします")
+needs(true, String(repeating: "今日は天気が良いです。", count: 5))
 print("KoePolishCheck OK")

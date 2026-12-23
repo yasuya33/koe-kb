@@ -25,6 +25,9 @@ struct KoeHomeView: View {
     @ObservedObject private var setup = KoeKeyboardSetup.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var showGuide = false
+    @State private var showLaunchGuide = false
+    @AppStorage(KoeLaunchGuide.usedKey) private var launchUsed = false
+    @AppStorage(KoeLaunchGuide.cardClosedKey) private var launchCardClosed = false
     #if KOE_STORE
     @State private var showPlans = false
     /// クラウドのプランを持っていて、まだ送信の同意に答えていない人に、送る前の同意の画面を出す（復元・ほかの端末での購入・前の版から）
@@ -41,6 +44,10 @@ struct KoeHomeView: View {
                         KoeSetupCard(done: setup.doneCount(triedVoice: !history.items.isEmpty)) { showGuide = true }
                             .padding(.top, 16)
                             .transition(.opacity.combined(with: .move(edge: .top)))
+                    } else if !launchUsed, !launchCardClosed {
+                        KoeLaunchCard { showLaunchGuide = true } close: { launchCardClosed = true }
+                            .padding(.top, 16)
+                            .transition(.opacity)
                     }
                     modeChips.padding(.top, 18)
                     // ボタンの上は固定の余白: 結果カードが出ても、押す位置が動かない
@@ -96,14 +103,27 @@ struct KoeHomeView: View {
         .sheet(isPresented: $showGuide) {
             KoeKeyboardGuideSheet(triedVoice: !history.items.isEmpty)
         }
+        .sheet(isPresented: $showLaunchGuide) {
+            NavigationStack {
+                KoeLaunchGuideView()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("閉じる") { showLaunchGuide = false }.tint(KoeTheme.idle)
+                        }
+                    }
+            }
+            .presentationBackground(KoeTheme.background)
+        }
         #if KOE_STORE
         .sheet(isPresented: $showPlans) { KoePlansView() }
         .sheet(isPresented: $askCloudConsent) { KoeCloudConsentView(purpose: .all) { _ in } }
         .onReceive(subscription.$active) { active in askCloudConsentIfNeeded(active: active) }
         .onChange(of: showSettings) { _, shown in if !shown { askCloudConsentIfNeeded() } }
         .onChange(of: showPlans) { _, shown in if !shown { askCloudConsentIfNeeded() } }
+        .onChange(of: showLaunchGuide) { _, shown in if !shown { askCloudConsentIfNeeded() } }
         #endif
         .animation(.spring(duration: 0.45), value: setup.keyboardAdded)
+        .animation(.spring(duration: 0.45), value: launchCardClosed)
         // 設定アプリでキーボードを追加して戻ってきたら、カードを消す
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { setup.refresh() }
@@ -121,7 +141,7 @@ struct KoeHomeView: View {
         guard active, KoeCloud.configured, !KoeSettings.cloudConsentAsked else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(700))
-            guard !KoeSettings.cloudConsentAsked, !showSettings, !showPlans, !showGuide, !askCloudConsent else { return }
+            guard !KoeSettings.cloudConsentAsked, !showSettings, !showPlans, !showGuide, !showLaunchGuide, !askCloudConsent else { return }
             askCloudConsent = true
         }
     }

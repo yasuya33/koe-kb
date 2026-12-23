@@ -54,6 +54,12 @@ enum KoeCloudStore {
         }
     }
 
+    /// App Attest の鍵がまだ無ければ、先に作って登録しておく
+    static func warm() async {
+        guard let base = KoeCloud.base else { return }
+        _ = try? await gate.run { try await registeredKey(base: base) }
+    }
+
     /// 今月の使用量（秒）と、端末内に切り替えている理由（あれば）
     static func usage() async throws -> (month: Double, message: String?) {
         let (data, res) = try await send("usage", body: nil, headers: [:], timeout: 15)

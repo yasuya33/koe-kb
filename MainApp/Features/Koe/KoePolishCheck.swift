@@ -10,6 +10,24 @@ enum KoePolishCheck {
     /// 整形で消えてよい言葉（長いものから消す）
     private static let fillers = ["えーっと", "えーと", "えっと", "あのー", "そのー", "うーん", "えー", "あの", "まあ", "んー"]
 
+    /// 言い直しに使う言葉（あれば AI に任せる）
+    private static let corrections = ["いや", "じゃな", "ではな", "間違", "まちが", "違う", "ちがう", "訂正", "やっぱ", "もとい", "ごめん"]
+
+    /// AI で整える必要があるか。短くて、言いよどみ・言い直し・同じ言葉の繰り返しが無く、句読点も付いていれば、待たせずにそのまま使う
+    static func needsPolish(_ raw: String) -> Bool {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard s.count <= 40 else { return true }
+        // 句読点の無い文は、ひと言（12 字まで）だけそのまま使う
+        guard s.count <= 12 || s.contains(where: { "。、？！?!".contains($0) }) else { return true }
+        if (fillers + corrections + ["えと", "その、", "なんか", "あー", "まぁ", "うー"]).contains(where: s.contains) { return true }
+        // 「明日明日の」「明日、明日の」のような、2〜6 字の言葉の言い直し
+        let c = s.filter { $0.isLetter || $0.isNumber }.map { $0 }
+        for n in 2...6 where c.count >= n * 2 {
+            for i in 0...(c.count - n * 2) where c[i..<(i + n)] == c[(i + n)..<(i + n * 2)] { return true }
+        }
+        return false
+    }
+
     static func isFaithful(raw: String, polished: String) -> Bool {
         let before = raw.filter { $0.isLetter || $0.isNumber }
         let after = polished.filter { $0.isLetter || $0.isNumber }

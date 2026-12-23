@@ -86,14 +86,17 @@ final class KoeMinutes {
     private var instructions: String { style.instructions(template: template, extra: extra) }
 
     /// 録音中: 区切りのファイルを文字にし、たまった分の項目を抜き出しておく（1 つずつ順に）
-    func add(segment url: URL, seconds: Double) {
+    func add(segment url: URL, seconds: Double, live: KoeLive?) {
         let previous = chain
         chain = Task {
             await previous?.value
             defer { try? FileManager.default.removeItem(at: url) }
-            guard !failed else { return }
+            guard !failed else {
+                live?.cancel()
+                return
+            }
             do {
-                let text = try await KoeDevice.transcribe(url, seconds: seconds)
+                let text = try await KoeDevice.transcribe(url, seconds: seconds, live: live)
                 transcript += text
                 pending += text
                 await extractPending(all: false)  // 録音中: 画面を閉じても落ちない AI で（engine を参照）

@@ -75,6 +75,17 @@ enum KoeCloud {
 
     // MARK: 中継への問い合わせ
 
+    /// 録音中に中継へつないでおく（止めた後の接続の手間を省く）。録音も文章も送らない。失敗しても録音には関係ない
+    static func warm() {
+        guard KoeSettings.usesCloud || KoeSettings.usesCloudAI, let base, let url = URL(string: "\(base)/challenge") else { return }
+        Task {
+            _ = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10))
+            #if KOE_STORE
+            await KoeCloudStore.warm()
+            #endif
+        }
+    }
+
     /// 録音ファイルを文字にする
     static func transcribe(_ file: URL, seconds: Double) async throws -> String {
         let boundary = "koe-\(UUID().uuidString)"

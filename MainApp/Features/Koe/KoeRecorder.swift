@@ -51,31 +51,47 @@ final class KoeTapWriter: @unchecked Sendable {
     private var segment: AVAudioFile?  // 議事録: 数分ごとの区切りのファイル（録音中に文字起こしと要約を進める）
     private var segmentFrames: AVAudioFramePosition = 0
     private var segmentBroken = false  // 区切りに書き込めなかった（その区切りは欠けている）
+    private var live: KoeLive?         // 録音しながらの文字起こし（録音全体の分）
+    private var segmentLive: KoeLive?  // 同じく、区切りの分
 
     var level: Float { levelLock.withLock { _level } }
 
-    func begin(_ f: AVAudioFile) {
-        lock.withLock { file = f; frames = 0; rate = f.processingFormat.sampleRate }
+    func begin(_ f: AVAudioFile, live l: KoeLive?) {
+        lock.withLock { file = f; frames = 0; rate = f.processingFormat.sampleRate; live = l }
     }
 
-    /// 書き込みを終えてファイルを閉じる。戻り値は録れた秒数
-    func end() -> Double {
+    /// 書き込みを終えてファイルを閉じる。戻り値は録れた秒数と、録音しながらの文字起こし
+    func end() -> (seconds: Double, live: KoeLive?) {
         lock.withLock {
-            let secs = Double(frames) / rate
+            let r = (Double(frames) / rate, live)
             file = nil  // 解放でファイルが確定する
             frames = 0
-            return secs
+            live?.close()
+            live = nil
+            return r
         }
     }
 
-    /// 区切りのファイルを替える（nil で閉じるだけ）。戻り値は閉じたファイルの秒数と、書き込みに失敗したか
-    func swapSegment(_ f: AVAudioFile?) -> (seconds: Double, broken: Bool) {
+    /// 区切りのファイルを替える（nil で閉じるだけ）。戻り値は閉じたファイルの秒数・書き込みに失敗したか・その区切りの文字起こし
+    func swapSegment(_ f: AVAudioFile?, live l: KoeLive?) -> (seconds: Double, broken: Bool, live: KoeLive?) {
         lock.withLock {
-            let r = (Double(segmentFrames) / rate, segmentBroken)
+            let r = (Double(segmentFrames) / rate, segmentBroken, segmentLive)
+            segmentLive?.close()
+            segmentLive = l
             segment = f  // 解放でファイルが確定する
             segmentFrames = 0
             segmentBroken = false
             return r
+        }
+    }
+
+    /// 録音しながらの文字起こしだけをやめる（録音は続ける。止めた後にファイルから文字にする）
+    func cancelLive() {
+        lock.withLock {
+            live?.cancel()
+            segmentLive?.cancel()
+            live = nil
+            segmentLive = nil
         }
     }
 
@@ -93,6 +109,7 @@ final class KoeTapWriter: @unchecked Sendable {
             do {
                 try file.write(from: buf)
                 frames += AVAudioFramePosition(buf.frameLength)
+                live?.append(buf)
             } catch {
                 self.file = nil  // 以後は書かない。書けた分（frames）は送る
             }
@@ -100,6 +117,7 @@ final class KoeTapWriter: @unchecked Sendable {
                 do {
                     try segment.write(from: buf)
                     segmentFrames += AVAudioFramePosition(buf.frameLength)
+                    segmentLive?.append(buf)
                 } catch {
                     self.segment = nil  // 区切りは失敗しても、止めた後に録音全体からやり直す（swapSegment で知らせる）
                     segmentBroken = true
@@ -593,13 +611,16 @@ final class KoeRecorder: ObservableObject {
             if !inSession { try await startSession() }
             guard inSession, engine.isRunning else { throw KoeError.recordFailed }
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("koe-\(UUID().uuidString).m4a")
-            writer.begin(try audioFile(url))
-            fileURL = url
+            let file = try audioFile(url)
             // 議事録・箇条書き・要約・メール: 長い録音に備えて、録音しながら区切りごとに文字起こしと要約を進める
             if #available(iOS 26, *), KoeSettings.usesDevice, let style = KoeMinutes.Style(rawValue: KoeSettings.mode) {
+                writer.begin(file, live: nil)
                 minutesJob = KoeMinutes(style: style)
                 rotateSegment()
+            } else {
+                writer.begin(file, live: makeLive())
             }
+            fileURL = url
         } catch {
             log("開始失敗: \(error.localizedDescription)")
             status = error.localizedDescription
@@ -615,7 +636,22 @@ final class KoeRecorder: ObservableObject {
         KoeKeys.defaults.set(true, forKey: KoeKeys.recording)
         updateActivity(phase: "recording", message: "録音中")
         log("録音中")
-        KoeSettings.warm()  // 話しているあいだに PC の整形 AI を読み込ませる（冷えていると約 8 秒かかる）
+        // 話しているあいだに、止めた後に使うものを用意しておく
+        KoeSettings.warm()  // PC の整形 AI を読み込ませる（冷えていると約 8 秒かかる）
+        KoeCloud.warm()
+        if #available(iOS 26, *), KoeSettings.usesDevice, KoeSettings.mode == "auto" { KoeDevice.warmPolish() }
+    }
+
+    /// 録音しながらの文字起こし（この iPhone の中で文字にするときだけ。クラウドは録音を丸ごと送る）
+    private func makeLive() -> KoeLive? {
+        guard #available(iOS 26, *), KoeSettings.usesDevice, !KoeSettings.usesCloud || KoeCloud.transcribePaused else { return nil }
+        return KoeLive()
+    }
+
+    /// 前の録音をファイルから文字にするのに、認識の空きが要るとき（KoeDevice）
+    func cancelLive() {
+        writer.cancelLive()
+        log("前の録音を先に文字にするので、録音中の文字起こしをやめた")
     }
 
     /// 録音用のファイル（AAC。マイクの書式に合わせる）
@@ -638,16 +674,16 @@ final class KoeRecorder: ObservableObject {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("koeseg-\(UUID().uuidString).m4a")
             if let f = try? audioFile(url) { next = (url, f) } else { job.markFailed() }  // 次の区切りが作れない: 抜けが出るので全体から
         }
-        let closed = writer.swapSegment(next?.file)
+        let closed = writer.swapSegment(next?.file, live: next == nil ? nil : makeLive())
         if closed.broken { job.markFailed() }
-        if let old = segmentURL { job.add(segment: old, seconds: closed.seconds) }
+        if let old = segmentURL { job.add(segment: old, seconds: closed.seconds, live: closed.live) } else { closed.live?.cancel() }
         segmentURL = next?.url
         segmentStarted = Date()
     }
 
     /// 議事録の途中をやめる（区切りのファイルを消す）
     private func dropMinutes() {
-        _ = writer.swapSegment(nil)
+        writer.swapSegment(nil, live: nil).live?.cancel()
         if let s = segmentURL { try? FileManager.default.removeItem(at: s) }
         segmentURL = nil
         minutesJob = nil
@@ -664,13 +700,14 @@ final class KoeRecorder: ObservableObject {
         let minutes = minutesJob
         rotateSegment(closing: true)
         minutesJob = nil
-        let secs = writer.end()
+        let (secs, live) = writer.end()
         fileURL = nil
         isRecording = false
         KoeKeys.defaults.set(false, forKey: KoeKeys.recording)
         log(String(format: "録音を止めた（%.1f 秒）", secs))
         // 1 回だけ開いたマイクは、結果が届くまで開けておく（開いている間は画面を離れても iOS に止められず、長い会議の結果も待てる）
         if secs < 0.5 {
+            live?.cancel()
             try? FileManager.default.removeItem(at: url)
             status = "短すぎるので文字起こししませんでした"
             KoeKeys.defaults.set(0, forKey: KoeKeys.pendingSince)
@@ -701,7 +738,7 @@ final class KoeRecorder: ObservableObject {
         }
         let fromKeyboard = captureFromKeyboard
         Task {
-            await self.send(url, fromKeyboard: fromKeyboard, seconds: secs, minutes: minutes)
+            await self.send(url, fromKeyboard: fromKeyboard, seconds: secs, minutes: minutes, live: live)
             bg.end()
         }
     }
@@ -724,7 +761,7 @@ final class KoeRecorder: ObservableObject {
         }
     }
 
-    private func send(_ url: URL, fromKeyboard: Bool, seconds: Double, minutes: AnyObject? = nil) async {
+    private func send(_ url: URL, fromKeyboard: Bool, seconds: Double, minutes: AnyObject? = nil, live: KoeLive? = nil) async {
         defer {
             try? FileManager.default.removeItem(at: url)
             uploads -= 1
@@ -734,7 +771,7 @@ final class KoeRecorder: ObservableObject {
             let place = onDevice ? "ローカルモデル" : "PC"
             log("\(place)で文字起こし")
             let sent = Date()
-            let r = try await transcribe(url, seconds: seconds, minutes: minutes)
+            let r = try await transcribe(url, seconds: seconds, minutes: minutes, live: live)
             let (text, note) = (r.text, r.note)
             let hasMore = isRecording || uploads > 1  // キーボードが次の結果も待てるように
             let took = String(format: "%.1f 秒", Date().timeIntervalSince(sent))
@@ -745,6 +782,15 @@ final class KoeRecorder: ObservableObject {
                 status = "声が聞き取れませんでした"
                 postFailedIfLast()
             } else {
+                if fromKeyboard {
+                    // キーボードはこの合図で本体の窓口（App Group があればそちら）から結果を取って入力欄に入れる。
+                    // キーボード以外で録った分（会議など）は送らない: 結果を待っている入力欄に紛れ込まないように
+                    KoeLocalServer.shared.setResult(text)
+                    KoeKeys.defaults.set(hasMore, forKey: KoeKeys.resultMore)  // resultAt より前に書く（キーボードは resultAt を見て読む）
+                    KoeKeys.defaults.set(text, forKey: KoeKeys.result)
+                    KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.resultAt)
+                    KoeDarwin.post(hasMore ? KoeDarwin.resultMore : KoeDarwin.result)
+                }
                 KoeHistory.shared.add(text: text, mode: r.mode, seconds: seconds, serverID: r.serverID, raw: r.raw)
                 // 裏にいるとクリップボードに書けない（iOS 15 以降）。書けたかを動作ログに残す
                 let before = UIPasteboard.general.changeCount
@@ -755,15 +801,7 @@ final class KoeRecorder: ObservableObject {
                 }
                 log(UIPasteboard.general.changeCount != before ? "クリップボードに入れた" : "クリップボードに入れられなかった（裏にいるため）")
                 status = note.isEmpty ? "コピーしました（\(took)）" : "コピーしました（\(took)・\(note)）"
-                if fromKeyboard {
-                    // キーボードはこの合図で本体の窓口（App Group があればそちら）から結果を取って入力欄に入れる。
-                    // キーボード以外で録った分（会議など）は送らない: 結果を待っている入力欄に紛れ込まないように
-                    KoeLocalServer.shared.setResult(text)
-                    KoeKeys.defaults.set(hasMore, forKey: KoeKeys.resultMore)  // resultAt より前に書く（キーボードは resultAt を見て読む）
-                    KoeKeys.defaults.set(text, forKey: KoeKeys.result)
-                    KoeKeys.defaults.set(Date().timeIntervalSince1970, forKey: KoeKeys.resultAt)
-                    KoeDarwin.post(hasMore ? KoeDarwin.resultMore : KoeDarwin.result)
-                } else {
+                if !fromKeyboard {
                     // キーボードから録った分は入力欄に入るので、通知はキーボード以外だけ（うるさいので）
                     notify(title: note.isEmpty ? "KoeStyle: コピーしました" : "KoeStyle: コピーしました（整形なし）", body: text)
                 }
@@ -794,7 +832,7 @@ final class KoeRecorder: ObservableObject {
     /// 固まりかけたときの後始末: 録音・待機・Dynamic Island の表示・フラグをまとめて片付ける
     func forceReset() {
         log("強制リセット")
-        _ = writer.end()
+        writer.end().live?.cancel()
         dropMinutes()
         fileURL = nil
         isRecording = false
@@ -817,7 +855,7 @@ final class KoeRecorder: ObservableObject {
     private var lastDeviceJob: Task<Void, Never>?
 
     /// 設定した場所（この iPhone / 自宅 PC）で文字起こしする
-    private func transcribe(_ fileURL: URL, seconds: Double, minutes: AnyObject? = nil) async throws -> Transcript {
+    private func transcribe(_ fileURL: URL, seconds: Double, minutes: AnyObject? = nil, live: KoeLive? = nil) async throws -> Transcript {
         guard #available(iOS 26, *), KoeSettings.usesDevice else { return try await upload(fileURL, seconds: seconds) }
         let polishes = KoeSettings.mode != "raw"
         // 議事録: 録音中に進めた分を使う（履歴からやり直すときは、録音全体から作る）
@@ -832,9 +870,14 @@ final class KoeRecorder: ObservableObject {
                 guard let text = r.text else { return (r.transcript, r.transcript.isEmpty ? "" : "\(name)にできませんでした", "原文", nil, "", nil) }
                 return (text, "", name, nil, "", r.transcript)
             }
-            let raw = try await KoeDevice.transcribe(fileURL, seconds: seconds)
+            let raw = try await KoeDevice.transcribe(fileURL, seconds: seconds, live: live)
             guard polishes, !raw.isEmpty else { return (raw, "", "原文", nil, "", nil) }
-            guard let text = await KoeDevice.polish(raw) else { return (raw, "整形なし", "原文", nil, "", nil) }
+            // 直すところの無い短い文は、AI を待たずにそのまま使う
+            guard KoePolishCheck.needsPolish(raw) else { return (raw, "", "おまかせ", nil, "", nil) }
+            let began = Date()
+            let polished = await KoeDevice.polish(raw)
+            self.log(String(format: "整形に %.1f 秒", Date().timeIntervalSince(began)))
+            guard let text = polished else { return (raw, "整形なし", "原文", nil, "", nil) }
             return (text, "", "おまかせ", nil, "", raw)
         }
         lastDeviceJob = Task { _ = try? await job.value }
