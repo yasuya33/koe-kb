@@ -46,7 +46,7 @@ platform :ios do
     type = Array(ref.placement_types).find { |x| x["placementTypeId"] == HEADER_TYPE }
     mapped = Array(type&.dig("specMappings")).map { |m| m["placementGroupId"] }
     valid = (limited & mapped).uniq
-    iphone = valid.grep(/IPHONE/i)
+    iphone = valid.size == 1 ? valid : valid.grep(/IPHONE/i) # ヘッダーの先は DEFAULT_PROFILE だけ（2026-12 時点）
     # 別の端末向けに置かないよう、iPhone と分かる先が無ければ広げずに止める
     UI.user_error!("iPhone 向けのヘッダーの上げ先が分かりません（候補: #{valid.join(', ')}）") if iphone.empty?
     UI.message("ヘッダーの上げ先: #{iphone.join(', ')}（候補: #{valid.join(', ')}）")
