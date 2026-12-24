@@ -49,7 +49,7 @@ final class KoeHistory: ObservableObject {
     private var fileIsGood = false
 
     private init() {
-        items = load()
+        items = (0..<30).map { KoeEntry(id: UUID(), date: Date(timeIntervalSinceNow: Double(-$0) * 7000), text: "見本の文字起こし \($0 + 1)。画面の端の見え方を確かめるための文です。", mode: "原文", seconds: 25) }
     }
 
     /// 履歴を読む。壊れていたら、読める記録だけ拾い、それも無理なら 1 つ前の保存から戻す。

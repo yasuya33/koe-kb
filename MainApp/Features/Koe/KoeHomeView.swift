@@ -37,7 +37,7 @@ struct KoeHomeView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     header
-                    if !setup.keyboardAdded {
+                    if Diag.int("diagScroll") == 1 {
                         KoeSetupCard(done: setup.doneCount(triedVoice: !history.items.isEmpty)) { showGuide = true }
                             .padding(.top, 16)
                             .transition(.opacity.combined(with: .move(edge: .top)))
@@ -72,11 +72,12 @@ struct KoeHomeView: View {
                 .frame(minHeight: geo.size.height)
             }
             .scrollIndicators(.hidden)
+            .defaultScrollAnchor(Diag.int("diagScroll") == 1 ? .bottom : .top)
         }
         #if KOE_STORE
         .safeAreaInset(edge: .bottom, spacing: 0) { KoeAdBanner() }  // 広告（プランを買った人には出さない）
         #endif
-        .background(KoeBackdrop(phase: rec.phase))
+        .background { if Diag.edge != 2 { KoeBackdrop(phase: rec.phase) } }
         .animation(.spring(duration: 0.45), value: rec.phase)
         .animation(.spring(duration: 0.45), value: history.items.first)
         .onChange(of: history.items.first?.id) { expanded = false }
@@ -110,7 +111,6 @@ struct KoeHomeView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .koeModeChanged)) { _ in mode = KoeSettings.mode }
         .task {
-            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             await loadModes()
         }
     }
