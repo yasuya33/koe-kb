@@ -8,7 +8,7 @@ permissions:
 concurrency: { group: diag-edge, cancel-in-progress: true }
 jobs:
   shots:
-    strategy: { fail-fast: false, matrix: { os: [macos-15] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26-intel] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
