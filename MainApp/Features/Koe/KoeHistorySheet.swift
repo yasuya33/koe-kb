@@ -17,7 +17,8 @@ struct KoeHistorySheet: View {
     /// 並び順（false: 新しい順 = 1.1.0 までと同じ）
     @AppStorage("koe.history.oldestFirst") private var oldestFirst = false
     /// まとめて削除するために選んでいるか
-    @State private var selecting = false
+    @State private var selecting = Diag.int("diagSelect") == 1
+    @State private var diagPath: [UUID] = Diag.int("diagDetail") == 1 ? KoeHistory.shared.items.prefix(1).map(\.id) : []
     @State private var chosen: Set<UUID> = []
     @State private var confirmDelete = false
 
@@ -50,7 +51,7 @@ struct KoeHistorySheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $diagPath) {
             List {
                 ForEach(days) { group in
                     Section(Self.dayTitle(group.day)) {

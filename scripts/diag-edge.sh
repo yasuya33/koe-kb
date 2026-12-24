@@ -8,23 +8,33 @@ grep -q "BUILD SUCCEEDED" build.log
 APP=build/DD/Build/Products/Debug-iphonesimulator/azooKey.app
 RT=$(xcrun simctl list runtimes | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*' | sort -V | tail -1)
 echo "runtime $RT"
-UD=$(xcrun simctl create edge "iPhone 16" "$RT")
-xcrun simctl boot $UD; xcrun simctl bootstatus $UD
-xcrun simctl status_bar $UD override --time 9:41 --batteryState charged --batteryLevel 100
-xcrun simctl install $UD "$APP"
-shot() { # name mode args...
-  local n=$1 m=$2; shift 2
-  xcrun simctl ui $UD appearance $m
-  xcrun simctl terminate $UD com.koestyle 2>/dev/null || true
-  xcrun simctl launch $UD com.koestyle -AppleLanguages "(ja)" -AppleLocale ja_JP "$@"
-  sleep 9
-  xcrun simctl io $UD screenshot diag-out/$n.png
-  sips -Z 1000 diag-out/$n.png >/dev/null
+run() { # tag device-type
+  local t=$1 UD
+  UD=$(xcrun simctl create "edge-$t" "$2" "$RT")
+  xcrun simctl boot $UD; xcrun simctl bootstatus $UD >/dev/null
+  xcrun simctl status_bar $UD override --time 9:41 --batteryState charged --batteryLevel 100
+  xcrun simctl install $UD "$APP"
+  shot() {
+    local n=$1 m=$2; shift 2
+    xcrun simctl ui $UD appearance $m
+    xcrun simctl terminate $UD com.koestyle 2>/dev/null || true
+    xcrun simctl launch $UD com.koestyle -AppleLanguages "(ja)" -AppleLocale ja_JP "$@" >/dev/null
+    sleep 7
+    xcrun simctl io $UD screenshot diag-out/$t-$n.png 2>/dev/null
+    sips -Z 1300 diag-out/$t-$n.png >/dev/null
+  }
+  shot warm light; sleep 8
+  for m in light dark; do
+    shot home-$m $m; shot scroll-$m $m -diagScroll 1; shot rec-$m $m -diagRec 1
+    shot hist-$m $m -diagPage 1; shot select-$m $m -diagPage 1 -diagSelect 1; shot detail-$m $m -diagPage 1 -diagDetail 1
+  done
+  xcrun simctl ui $UD appearance light
+  xcrun simctl terminate $UD com.koestyle || true
+  xcrun simctl launch $UD com.koestyle -AppleLanguages "(ja)" -diagSwipe 1
+  xcrun simctl io $UD recordVideo --codec h264 -f diag-out/$t-swipe.mp4 & local R=$!
+  sleep 12; kill -INT $R; wait $R || true
+  xcrun simctl shutdown $UD
 }
-shot warm light; sleep 10
-for v in ${VARIANTS:-0 1 2 3 4 5}; do
-  shot v$v-home light -diagEdge $v
-  shot v$v-scroll light -diagEdge $v -diagScroll 1
-  shot v$v-hist light -diagEdge $v -diagPage 1
-done
-shot v0-home-dark dark; shot v2-home-dark dark -diagEdge 2
+rm -f diag-out/*.png
+run 16 "iPhone 16"
+run se "iPhone SE (3rd generation)"
