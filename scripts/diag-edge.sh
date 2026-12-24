@@ -1,7 +1,7 @@
 set -euo pipefail
 xcodebuild build -project azooKey.xcodeproj -scheme MainApp -sdk iphonesimulator -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -xcconfig Config/Store.xcconfig -derivedDataPath build/DD \
-  ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- \
+  ARCHS=$(uname -m) ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- \
   KOE_ADMOB_BANNER_ID=ca-app-pub-3940256099942544/2435281174 > build.log 2>&1 || true
 grep -E "error:|\*\* BUILD" build.log | sort -u | head -40
 grep -q "BUILD SUCCEEDED" build.log
