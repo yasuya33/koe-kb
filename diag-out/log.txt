@@ -1,0 +1,15 @@
+** BUILD SUCCEEDED **
+/Users/runner/work/koe-kb/koe-kb/MainApp/Features/Settings/Conversion/ContactImport/ContactAuthManager.swift:23:17: warning: capture of 'callback' with non-Sendable type '((granted: Bool, error: (any Error)?)) -> Void' in a '@Sendable' closure
+runtime com.apple.CoreSimulator.SimRuntime.iOS-26-5
+com.koestyle: 47197
+Note: No display specified. Defaulting to display: 11260E78-AB89-4561-AA04-403B88874564 (screenID: 1, name: LCD)
+Recording started
+Recording completed. Writing to disk.
+
+Wrote video to: /Users/runner/work/koe-kb/koe-kb/diag-out/16-swipe.mp4
+com.koestyle: 64695
+Note: No display specified. Defaulting to display: 048AF4D0-9D55-43B8-91ED-5B5DC2E6C938 (screenID: 1, name: LCD)
+Recording started
+Recording completed. Writing to disk.
+
+Wrote video to: /Users/runner/work/koe-kb/koe-kb/diag-out/se-swipe.mp4

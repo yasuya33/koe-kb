@@ -1,0 +1,82 @@
+== Devices ==
+-- iOS 26.2 --
+    iPhone 17 Pro (CDF303BA-CCBD-4A0B-B61C-30FBBF502EE2) (Shutdown) 
+    iPhone 17 Pro Max (8EAD6859-92EA-4677-8095-6F38CFAA90A9) (Shutdown) 
+    iPhone Air (44A4A267-B5D6-4D2D-8767-8D41E8A88A88) (Shutdown) 
+    iPhone 17 (F7222595-927A-4B7C-87BD-49F76A922A16) (Shutdown) 
+    iPhone 16e (89042458-5F7F-4E8F-8134-24571794818B) (Shutdown) 
+    iPad Pro 13-inch (M5) (E3F9CE40-BF5B-4937-B890-012B8DAEBB96) (Shutdown) 
+    iPad Pro 11-inch (M5) (BF9531A2-38C7-4CE1-B52D-5B2AF4F4D9F9) (Shutdown) 
+    iPad mini (A17 Pro) (A218BB61-D4F7-44BB-BDD1-5FF9FDCFB536) (Shutdown) 
+    iPad (A16) (D18F3B3A-73B2-4017-96F1-278222E07346) (Shutdown) 
+    iPad Air 13-inch (M3) (EB69A3EB-04DD-4A16-B613-9C099A599CF0) (Shutdown) 
+    iPad Air 11-inch (M3) (5B159823-9012-4BAE-8451-8918BEE6BC75) (Shutdown) 
+-- iOS 26.4 --
+    iPhone 17 Pro (2D8D9F01-6CC7-4742-84BA-1765E18F126D) (Shutdown) 
+    iPhone 17 Pro Max (1DBFB82D-53E0-4A46-86F6-37DB9494E676) (Shutdown) 
+    iPhone 17e (DB08AE1A-D7E2-463C-83A7-78FF7C255904) (Shutdown) 
+    iPhone Air (9E07D847-2DBD-4E39-A521-2354F9E01BDF) (Shutdown) 
+    iPhone 17 (31AC497E-FA22-4C8A-8C13-4374BBB6CBBB) (Shutdown) 
+    iPad Pro 13-inch (M5) (34651B8D-5E37-407C-9086-C12147B3FB6E) (Shutdown) 
+    iPad Pro 11-inch (M5) (F82DE1DA-170A-401F-A82F-524F0AC043CA) (Shutdown) 
+    iPad mini (A17 Pro) (B4A58D73-E7A6-4D23-9CE1-23C1B03ECA13) (Shutdown) 
+    iPad Air 13-inch (M4) (2539D8A8-CBA9-4AAF-81D3-11079FF0B1FC) (Shutdown) 
+    iPad Air 11-inch (M4) (C8968861-314D-44CD-B44E-A9FFFC152301) (Shutdown) 
+    iPad (A16) (9E5A2DE7-1956-4639-BC57-C130B6EEC46B) (Shutdown) 
+-- iOS 26.5 --
+    iPhone 17 Pro (CDAFAD62-9CA9-4E8B-ADA6-D281F7D0C3B2) (Shutdown) 
+    iPhone 17 Pro Max (0AA1F280-BBF7-4AF3-B47D-5C7929129639) (Shutdown) 
+    iPhone 17e (FC92AAC6-F6AE-49E3-AB82-1D3B204CA720) (Shutdown) 
+    iPhone Air (EEF9A131-7D11-41A6-85E9-390B2F04E470) (Shutdown) 
+    iPhone 17 (C64CD6DE-06DF-4E9D-9CE0-084F51672E89) (Shutdown) 
+    iPad Pro 13-inch (M5) (12ADF36D-B41E-411A-BDD3-93D78C3A2E08) (Shutdown) 
+    iPad Pro 11-inch (M5) (D9F231A3-299C-4E6F-AF28-A19978723A36) (Shutdown) 
+    iPad mini (A17 Pro) (004EC76F-660A-4276-A3B8-4DC5C456E966) (Shutdown) 
+    iPad Air 13-inch (M4) (44564B49-A6F3-4D83-9134-33025CF2C408) (Shutdown) 
+    iPad Air 11-inch (M4) (C6D2997E-6F07-43FC-B9AC-832B7AC6F06B) (Shutdown) 
+    iPad (A16) (EB260F46-A34B-4CF2-9662-7A950DF02A9D) (Shutdown) 
+-- tvOS 26.2 --
+    Apple TV 4K (3rd generation) (5EC4BA1B-9573-4E42-B2BA-B78D464B3D1C) (Shutdown) 
+    Apple TV 4K (3rd generation) (at 1080p) (BFB3A230-1C74-4304-A9C4-EC8E7A8A9C0E) (Shutdown) 
+    Apple TV (4A0AF339-125C-4692-BB49-6B94F463D8BC) (Shutdown) 
+-- tvOS 26.4 --
+    Apple TV 4K (3rd generation) (4DC928F6-1785-4426-8EC7-955194DBB23A) (Shutdown) 
+    Apple TV 4K (3rd generation) (at 1080p) (01ADC75A-8EF5-440A-B8FB-9DC2667B1D2B) (Shutdown) 
+    Apple TV (6E5DD775-FEAC-4D6E-84D5-329D37BFCE19) (Shutdown) 
+-- tvOS 26.5 --
+    Apple TV 4K (3rd generation) (4BEA82E5-997F-4B34-B758-00AC2E5C72D8) (Shutdown) 
+    Apple TV 4K (3rd generation) (at 1080p) (3A362129-1B7B-4479-9D71-4772037190B9) (Shutdown) 
+    Apple TV (766658F8-F455-4AC8-92D1-5EDECAE8F3F1) (Shutdown) 
+-- watchOS 26.2 --
+    Apple Watch Series 11 (46mm) (D3ECCB0A-B81C-4458-B396-89E778AB1250) (Shutdown) 
+    Apple Watch Series 11 (42mm) (AC2ADFE0-7FD1-4025-8D1C-CC87BB18D098) (Shutdown) 
+    Apple Watch Ultra 3 (49mm) (513CF33E-AE8C-44B2-A297-FBBFCE761BA3) (Shutdown) 
+    Apple Watch SE 3 (44mm) (98F21901-409B-450F-A366-44E842EEEF38) (Shutdown) 
+    Apple Watch SE 3 (40mm) (46B6C4D9-68EE-411B-BF35-03BFDC49F212) (Shutdown) 
+-- watchOS 26.4 --
+    Apple Watch Series 11 (46mm) (0C722A8A-778D-4FF4-A764-6D18DA0CEED7) (Shutdown) 
+    Apple Watch Series 11 (42mm) (ACC367BA-09D0-45F4-910C-93A9A072447F) (Shutdown) 
+    Apple Watch Ultra 3 (49mm) (413088D3-4F46-4CEA-94E5-A7CFDB43E248) (Shutdown) 
+    Apple Watch SE 3 (44mm) (B54DE753-3EC6-4D3E-9AB5-DAE551B433CB) (Shutdown) 
+    Apple Watch SE 3 (40mm) (3888E53D-118A-4D5B-8982-0F8085FF261A) (Shutdown) 
+-- watchOS 26.5 --
+    Apple Watch Series 11 (46mm) (44820F1B-7118-48B6-8DA0-0D0AAD8B7FEA) (Shutdown) 
+    Apple Watch Series 11 (42mm) (0D6654B6-FEF4-4B63-A8EE-05E24B89C42B) (Shutdown) 
+    Apple Watch Ultra 3 (49mm) (8C32E5E9-0F0B-4C6D-87E8-843E881CE18B) (Shutdown) 
+    Apple Watch SE 3 (44mm) (3C8AD029-B1D5-44FC-8BF2-8E507CA961E0) (Shutdown) 
+    Apple Watch SE 3 (40mm) (A3E5312E-A721-4BAD-B612-245FDC9D05BB) (Shutdown) 
+/Applications/Xcode_26.0.1.app
+/Applications/Xcode_26.0.app
+/Applications/Xcode_26.1.1.app
+/Applications/Xcode_26.1.app
+/Applications/Xcode_26.2.0.app
+/Applications/Xcode_26.2.app
+/Applications/Xcode_26.3.0.app
+/Applications/Xcode_26.3.app
+/Applications/Xcode_26.4.1.app
+/Applications/Xcode_26.4.app
+/Applications/Xcode_26.5.0.app
+/Applications/Xcode_26.5.app
+/Applications/Xcode_26.6.0.app
+/Applications/Xcode_26.6.app
+/Applications/Xcode.app
