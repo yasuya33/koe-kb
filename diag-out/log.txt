@@ -1,0 +1,15 @@
+** BUILD SUCCEEDED **
+/Users/runner/work/koe-kb/koe-kb/MainApp/Features/Settings/Conversion/ContactImport/ContactAuthManager.swift:23:17: warning: capture of 'callback' with non-Sendable type '((granted: Bool, error: (any Error)?)) -> Void' in a '@Sendable' closure
+runtime com.apple.CoreSimulator.SimRuntime.iOS-26-2
+com.koestyle: 26012
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+Recording started
+Recording completed. Writing to disk.
+
+Wrote video to: diag-out/16-swipe.mp4
+com.koestyle: 35625
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+Recording started
+Recording completed. Writing to disk.
+
+Wrote video to: diag-out/se-swipe.mp4
