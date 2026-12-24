@@ -14,6 +14,9 @@ struct AppTabView: View {
                 .tag(1)
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
+        // ページの入れ物は中身をセーフエリアで切るので、入れ物ごと画面の端まで広げる（広げないと、背景が時計の下で切れて上下に白い帯が出る）。
+        // 中の画面にはセーフエリアが届くので、ボタンや広告の位置は変わらない。キーボードはよけたままにする（.container だけ）
+        .ignoresSafeArea(.container)
         // 録音が始まったら最新のページへ（録音ボタンと「◀ で戻れます」の案内を見せる）
         .onChange(of: rec.isRecording) { _, recording in
             if recording { withAnimation { page = 0 } }

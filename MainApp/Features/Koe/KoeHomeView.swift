@@ -72,6 +72,15 @@ struct KoeHomeView: View {
                 .frame(minHeight: geo.size.height)
             }
             .scrollIndicators(.hidden)
+            // 中身を上へ送ったときに、時計や電池の表示と重ならないようにぼかして消す（動かしていないときは背景と同じ色で見えない）
+            .overlay(alignment: .top) {
+                LinearGradient(stops: [.init(color: KoeTheme.background, location: 0.75), .init(color: KoeTheme.background.opacity(0), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: geo.safeAreaInsets.top)
+                    .offset(y: -geo.safeAreaInsets.top)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         #if KOE_STORE
         .safeAreaInset(edge: .bottom, spacing: 0) { KoeAdBanner() }  // 広告（プランを買った人には出さない）
