@@ -71,7 +71,7 @@ private final class KoeTemplatesModel: ObservableObject {
 
     private func save() {
         KoeTemplates.all = templates
-        // 削除・種類の変更で外れた選択は「基本の形」に戻す
+        // 削除で外れた選択は「基本の形」に戻す
         for (style, id) in selected where !templates.contains(where: { $0.id == id && $0.style == style }) {
             select(nil, style: style)
         }
@@ -269,12 +269,9 @@ private struct KoeTemplateEditor: View {
     var body: some View {
         Form {
             if let t = model.template(id) {
-                Section("名前と種類") {
+                Section("名前") {
                     TextField("名前", text: field(\.name))
                         .focused($typing)
-                    Picker("種類", selection: field(\.style)) {
-                        ForEach(koeStyles, id: \.0) { id, name in Text(name).tag(id) }
-                    }
                 }
                 .listRowBackground(KoeTheme.surface)
                 Section {
