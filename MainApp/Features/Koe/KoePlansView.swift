@@ -32,7 +32,7 @@ struct KoePlansView: View {
                         .font(.title.weight(.bold))
                         .fontDesign(.rounded)
                         .foregroundStyle(KoeTheme.textPrimary)
-                    Text("無料のままでも、端末内で文字起こしと整形ができます。")
+                    Text("無料のままでも、声を文字にして整えられます。")
                         .font(.subheadline)
                         .foregroundStyle(KoeTheme.textSecondary)
                         .padding(.top, 6)
@@ -72,7 +72,7 @@ struct KoePlansView: View {
                     .padding(.top, 18)
 
                     if KoeCloud.configured, !sub.active {
-                        Text("クラウドは、録音と文字にした文章を OpenAI, L.L.C. と Groq, Inc.（どちらも米国）の AI サービスに送って、文字起こしと整形・要約をします。購入する前に、送る内容と送り先を示して同意を確かめます。同意しなければ購入も送信もせず、無料のまま、この iPhone の中で使えます。")
+                        Text("クラウドは、録音と文章をアメリカの AI の会社（OpenAI, L.L.C. と Groq, Inc.）に送ります。購入の前に、送ってよいかを確認します。")
                             .font(.caption)
                             .foregroundStyle(KoeTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -248,7 +248,7 @@ struct KoePlansView: View {
                     .tint(KoeTheme.idle)
                     .frame(minHeight: 44)
             }
-            Text("お支払いは購入の確定時に Apple ID に請求されます。期間の終わる24時間前までに自動更新をオフにしない限り、同じ料金で自動で更新されます。解約は iPhone の設定のサブスクリプションからできます。")
+            Text("料金は購入時に Apple ID に請求され、毎月自動で更新されます。やめるときは、期間が終わる24時間前までに iPhone の設定の「サブスクリプション」で解約してください。")
                 .font(.caption2)
                 .foregroundStyle(KoeTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -312,7 +312,7 @@ struct KoePlansView: View {
             buy(p)
         } else {
             noteOK = false
-            note = "同意しなかったので、購入していません。無料のまま、この iPhone の中で使えます。"
+            note = "購入していません。このまま無料で使えます。"
         }
     }
 
