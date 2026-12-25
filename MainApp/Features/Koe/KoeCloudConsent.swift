@@ -69,7 +69,7 @@ extension KoeSettings {
     }
 }
 
-/// クラウドの AI に送る前に出す画面。送るもの・送り先・使い道を示し、「同意して使う」を押したときだけ送る
+/// クラウドの AI に送る前に出す画面。送るもの・送り先・使い道を示し、「同意して送る」を押したときだけ送る
 struct KoeCloudConsentView: View {
     let purpose: KoeCloudConsentPurpose
     /// 同意したら true、同意しなかったら false（画面は自分で閉じる）
@@ -83,36 +83,34 @@ struct KoeCloudConsentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     if renewing, purpose == .all {
-                        Text("録音の送り先に Groq を加えました。改めて確かめてください。録音は OpenAI だけに送ることも選べます。")
+                        Text("録音の送り先に、Groq という会社が加わりました。")
                             .font(.headline)
                             .foregroundStyle(KoeTheme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("クラウドの AI を使うと、話した内容を KoeStyle の外にある AI サービスに送ります。送る前に、次の内容を確かめてください。同意したときだけ送ります。")
+                    Text(purpose == .ai
+                        ? "文章を整えるために、文字にした文章を外部の会社の AI に送ります。"
+                        : "声を文字にするために、録音を外部の会社の AI に送ります。")
                         .foregroundStyle(KoeTheme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
 
+                    // くわしい説明（中継・学習・保存の条件）はプライバシーポリシーに書く。送るものと送り先の会社名は審査で要るので消さない
                     block("送るもの", symbol: "arrow.up.doc", lines: [
-                        "クラウドで文字起こしするとき: 録音した音声",
-                        "クラウドで整形・要約するとき: 文字にした文章と、設定したテンプレート・追加の指示",
-                        "名前・メールアドレス・Apple ID・連絡先・位置情報は送りません",
+                        purpose == .ai ? "文字にした文章と、整え方の指示" : "録音した声、文字にした文章、整え方の指示",
+                        "連絡先・位置情報・Apple ID は送りません",
                     ])
                     block("送り先", symbol: "building.2", lines: [
-                        "録音: Groq, Inc.（米国）の AI サービス「GroqCloud」か、OpenAI, L.L.C.（米国）の AI サービス「OpenAI API」。文字起こしをします",
-                        "文字にした文章: OpenAI, L.L.C.（米国）の「OpenAI API」。整形・要約をします",
-                        "途中で KoeStyle の中継（Cloudflare, Inc. の Cloudflare Workers の上で動きます）を通ります。中継は録音も文章も保存しません",
+                        purpose == .ai ? "アメリカの AI の会社（OpenAI, L.L.C.）" : "アメリカの AI の会社 2 社（OpenAI, L.L.C. と Groq, Inc.）",
                     ])
-                    block("使い道と保存", symbol: "lock.shield", lines: [
-                        "文字起こしと整形・要約の結果をこのアプリに返すためだけに使います。広告には使いません",
-                        "OpenAI は API で受け取った内容を、既定ではモデルの学習に使いません。不正利用の監視のため、最長 30 日保存することがあります",
-                        "Groq は API で受け取った内容を、既定では保存しません。障害の調査や不正利用の確認のため、最長 30 日保存することがあります",
-                        "通信は暗号化（HTTPS）します",
+                    block("使い道", symbol: "lock.shield", lines: [
+                        purpose == .ai ? "文章を整える・要約するためだけに使います" : "声を文字にし、文章を整える・要約するためだけに使います",
+                        "不正利用の確認などのため、送り先に最長 30 日残ることがあります",
                     ])
-                    block("同意しないとき・あとで変えるとき", symbol: "iphone", lines: [
-                        "同意しなくても、文字起こしと整形・要約はこの iPhone の中でできます（外には送りません）",
-                        "設定 →「プランを見る」→「クラウドの AI への送信」で、いつでも同意を取り消せます",
+                    block("同意しない場合", symbol: "iphone", lines: [
+                        "何も送らず、この iPhone の中だけで使えます",
+                        "あとから設定でいつでも変えられます",
                     ])
-                    Link("プライバシーポリシーを読む", destination: KoeSubscription.privacyURL)
+                    Link("くわしくはプライバシーポリシーへ", destination: KoeSubscription.privacyURL)
                         .tint(KoeTheme.idle)
                 }
                 .padding(20)
@@ -122,7 +120,7 @@ struct KoeCloudConsentView: View {
                     Button {
                         decide(true)
                     } label: {
-                        Text(purpose == .ai ? "同意して文章を送る" : "同意して録音と文章を送る")
+                        Text("同意して送る")
                             .frame(maxWidth: .infinity, minHeight: 32)
                     }
                     .buttonStyle(.borderedProminent)
@@ -142,7 +140,7 @@ struct KoeCloudConsentView: View {
                     Button {
                         decide(false)
                     } label: {
-                        Text("同意しない（この iPhone の中で使う）")
+                        Text("同意しない（何も送らない）")
                             .frame(maxWidth: .infinity, minHeight: 32)
                     }
                     .buttonStyle(.bordered)
